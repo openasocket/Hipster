@@ -1,0 +1,23 @@
+{
+  "shared": true,
+  "persona": "samuel",
+  "activeFlow": "5-second hierarchy + 5 interaction states + live-glass vm.Script gate",
+  "glassStatus": "verified-vm-script",
+  "designInvariants": [
+    "Primary insight and next action are unmistakable within 5 seconds on cold start",
+    "Every truncated table cell or preview provides hover tooltip and 1-click inline expansion (▸/▾)",
+    "All 5 UI states (empty, loading, partial, populated, error) are finished with actionable human copy",
+    "Every generated or inline HTML <script> block compiles cleanly via new vm.Script()"
+  ],
+  "frictionRemoved": [
+    "Zero configuration flags required on first install (node scripts/install-all.js)",
+    "PreToolUse live-glass gate blocks broken inline <script> writes with exact HTML line numbers before browser render"
+  ],
+  "liveProofs": [
+    {
+      "flow": "Hipster 8-harness portable test suite + vm.Script inline script compiler + dry-run installer",
+      "surface": "vm.Script + cli",
+      "status": "passed"
+    }
+  ]
+}

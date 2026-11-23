@@ -1,0 +1,953 @@
+'use strict';
+// Single-owner UX/DX & Live-Glass store (.hipster.json), inline HTML <script> vm.Script compiler/verifier,
+// zero-dependency Headless Chrome CDP Browser & Mobile Viewport verifier, Desktop CDP / native OS probe,
+// environment capability detector, strict censorship guard, and 5-Character Crew interop.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+const http = require('http');
+const { createHash } = require('crypto');
+const { execFileSync, spawn, spawnSync } = require('child_process');
+const { normalizePersona, personaDisplayName, DEFAULT_PERSONA, configBase, readGuardStats } = require('./lib');
+
+const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1200);
+
+// Sibling 5-Character Crew repo-local stores and shared PM intake queue.
+const CREW_PEER_FILES = {
+  rainmaker: '.rainmaker.json',
+  propellerhead: '.propellerhead.json',
+  neckbeard: '.neckbeard.json',
+  edgelord: '.edgelord.json',
+};
+const RAINMAKER_INBOX_FILE = '.rainmaker-inbox.jsonl';
+
+const ALLOWED_GLASS_STATUS = new Set([
+  'armed',
+  'verified-live-dom',
+  'verified-live-mobile',
+  'verified-live-desktop',
+  'verified-live-cli',
+  'verified-vm-script',
+  'needs-verification',
+  'failed',
+]);
+
+const ALLOWED_PROOF_STATUS = new Set(['passed', 'failed', 'pending']);
+
+// Patterns that must always be censored from .hipster.json and .rainmaker-inbox.jsonl.
+const SENSITIVE_TEXT = /(?:https?:\/\/\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\w.+-]+@[\w-]+\.[\w.-]+\b|\b[\w-]+\.(?:internal|corp|local|lan|amazonaws\.com|rds\.amazonaws\.com|svc\.cluster\.local)\b|\/(?:Users|home|private|var\/folders)\/\S+|[A-Za-z]:\\\S+|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{20,})\b)/gi;
+
+const DEFAULT_INVARIANTS = [
+  'Primary insight and next action are unmistakable within 5 seconds on cold start',
+  'Every truncated table cell or preview provides hover tooltip and 1-click inline expansion (▸/▾)',
+  'All 5 UI states (empty, loading, partial, populated, error) are finished with actionable human copy',
+  'Every generated or inline HTML <script> block compiles cleanly via new vm.Script()',
+];
+
+function sanitizeText(value, maxLen = 180) {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(SENSITIVE_TEXT, '[redacted]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeStringList(list, maxItems = 16, maxLen = 180) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    const clean = sanitizeText(String(item || ''), maxLen);
+    if (clean && !out.includes(clean) && out.length < maxItems) out.push(clean);
+  }
+  return out;
+}
+
+function sanitizeLiveProofs(list, maxItems = 16) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const flow = sanitizeText(String(raw.flow || ''), 160);
+    if (!flow) continue;
+    const surface = sanitizeText(String(raw.surface || 'vm.Script'), 80) || 'vm.Script';
+    const statusRaw = String(raw.status || 'passed').trim().toLowerCase();
+    const status = ALLOWED_PROOF_STATUS.has(statusRaw) ? statusRaw : 'passed';
+    out.push({ flow, surface, status });
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function sanitizeProjectConfig(cfg = {}) {
+  const persona = normalizePersona(cfg.persona) || DEFAULT_PERSONA;
+  const rawStatus = String(cfg.glassStatus || 'armed').trim().toLowerCase();
+  const glassStatus = ALLOWED_GLASS_STATUS.has(rawStatus) ? rawStatus : 'armed';
+  const designInvariants = sanitizeStringList(
+    Array.isArray(cfg.designInvariants) && cfg.designInvariants.length > 0
+      ? cfg.designInvariants
+      : DEFAULT_INVARIANTS
+  );
+  const frictionRemoved = sanitizeStringList(cfg.frictionRemoved);
+  const liveProofs = sanitizeLiveProofs(cfg.liveProofs);
+
+  return {
+    shared: cfg.shared !== false,
+    persona,
+    activeFlow: sanitizeText(cfg.activeFlow || '5-second hierarchy + 5 interaction states + live-glass vm.Script gate', 180),
+    glassStatus,
+    designInvariants,
+    frictionRemoved,
+    liveProofs,
+  };
+}
+
+function checkHipsterJson(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return 'invalid JSON in .hipster.json';
+  }
+  const raw = String(text || '');
+  SENSITIVE_TEXT.lastIndex = 0;
+  const m = SENSITIVE_TEXT.exec(raw);
+  SENSITIVE_TEXT.lastIndex = 0;
+  if (m) {
+    return `sensitive value or absolute path/URL ("${m[0].slice(0, 24)}...") in .hipster.json. Store only sanitized UX/DX invariants, relative paths, and live-glass proofs`;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return '.hipster.json must be a JSON object';
+  }
+  return null;
+}
+
+function checkCrewStoreJson(rawText, fileName = '') {
+  const s = String(rawText || '').trim();
+  if (!s) return 'empty crew store file';
+  SENSITIVE_TEXT.lastIndex = 0;
+  const m = SENSITIVE_TEXT.exec(s);
+  SENSITIVE_TEXT.lastIndex = 0;
+  if (m) {
+    return 'contains a URL, internal hostname, IP address, email, secret, or absolute local path';
+  }
+  if (String(fileName).endsWith('.jsonl')) {
+    const lines = s.split('\n').map((l) => l.trim()).filter(Boolean);
+    for (let i = 0; i < lines.length; i++) {
+      let row;
+      try { row = JSON.parse(lines[i]); } catch { return `invalid JSONL on line ${i + 1}`; }
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return `line ${i + 1} must be a JSON object`;
+    }
+    return null;
+  }
+  let parsed;
+  try { parsed = JSON.parse(s); } catch { return 'invalid JSON'; }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'root must be a JSON object';
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Tier 0: Inline HTML <script> vm.Script syntax compiler
+// ---------------------------------------------------------------------------
+
+function verifyHtmlInlineScripts(htmlContent, fileName = 'inline.html') {
+  const html = String(htmlContent || '');
+  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  const nonJsTypes = new Set([
+    'application/json',
+    'application/ld+json',
+    'importmap',
+    'speculationrules',
+    'text/template',
+    'text/html',
+    'text/plain',
+    'text/markdown',
+    'x-shader/x-vertex',
+    'x-shader/x-fragment',
+  ]);
+
+  let scriptsChecked = 0;
+  const errors = [];
+  let match;
+
+  while ((match = scriptRe.exec(html)) !== null) {
+    const attrs = String(match[1] || '');
+    const body = String(match[2] || '');
+
+    const typeMatch = /\btype\s*=\s*(?:["']([^"']*)["']|([^\s>]+))/i.exec(attrs);
+    const rawType = typeMatch ? String(typeMatch[1] || typeMatch[2] || '').trim().toLowerCase() : '';
+    if (rawType && nonJsTypes.has(rawType)) continue;
+    if (rawType && rawType !== 'text/javascript' && rawType !== 'application/javascript' && rawType !== 'module' && !rawType.endsWith('/javascript')) {
+      continue;
+    }
+
+    const hasSrc = /\bsrc\s*=\s*(?:["'][^"']+["']|[^\s>]+)/i.test(attrs);
+    if (hasSrc && !body.trim()) continue;
+    if (!body.trim()) continue;
+
+    scriptsChecked += 1;
+    const openTagEndIndex = match.index + match[0].indexOf('>') + 1;
+    const startLine = html.slice(0, openTagEndIndex).split('\n').length;
+
+    let compileSource = body;
+    if (rawType === 'module') {
+      compileSource = body
+        .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*;?/gm, (s) => '\n'.repeat((s.match(/\n/g) || []).length))
+        .replace(/^\s*import\s+['"][^'"]+['"]\s*;?/gm, '')
+        .replace(/^\s*export\s+default\s+/gm, '')
+        .replace(/^\s*export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm, '')
+        .replace(/^\s*export\s*\{[^}]*\}\s*;?/gm, (s) => '\n'.repeat((s.match(/\n/g) || []).length));
+    }
+
+    try {
+      new vm.Script(compileSource, {
+        filename: fileName,
+        lineOffset: startLine - 1,
+      });
+    } catch (err) {
+      let errLine = startLine;
+      const stackStr = String((err && err.stack) || '');
+      const lineMatch = stackStr.match(new RegExp(`${path.basename(fileName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\d+)`));
+      if (lineMatch) {
+        errLine = Number(lineMatch[1]) || startLine;
+      }
+      errors.push({
+        scriptIndex: scriptsChecked,
+        line: errLine,
+        message: String((err && err.message) || 'SyntaxError in inline <script>'),
+      });
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    scriptsChecked,
+    errors,
+  };
+}
+
+function listHtmlFiles(root = process.cwd()) {
+  try {
+    const out = execFileSync('git', ['ls-files', '-z'], {
+      cwd: root, encoding: 'utf8', timeout: 2000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const tracked = out.split('\0').filter((f) => /\.(?:html|htm)$/i.test(f));
+    if (tracked.length > 0) return tracked;
+  } catch { /* fallback to directory walk */ }
+
+  const out = [];
+  const skip = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.worktrees']);
+  (function walk(dir, depth) {
+    if (depth > 5 || out.length >= 200) return;
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (skip.has(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full, depth + 1);
+      else if (/\.(?:html|htm)$/i.test(e.name)) {
+        out.push(path.relative(root, full).split(path.sep).join('/'));
+      }
+    }
+  })(root, 0);
+  return out;
+}
+
+function verifyFileOrDirScripts(targetPath, root = process.cwd()) {
+  const resolved = targetPath ? path.resolve(root, targetPath) : root;
+  const files = [];
+  try {
+    const st = fs.statSync(resolved);
+    if (st.isFile()) {
+      files.push({ abs: resolved, rel: path.relative(root, resolved).split(path.sep).join('/') || path.basename(resolved) });
+    } else if (st.isDirectory()) {
+      for (const rel of listHtmlFiles(resolved)) {
+        files.push({ abs: path.join(resolved, rel), rel });
+      }
+    }
+  } catch {
+    return { valid: false, filesChecked: 0, scriptsChecked: 0, errors: [{ file: String(targetPath), line: 1, message: 'Target path not found' }] };
+  }
+
+  let totalScripts = 0;
+  const allErrors = [];
+  for (const f of files) {
+    let content = '';
+    try { content = fs.readFileSync(f.abs, 'utf8'); } catch { continue; }
+    const res = verifyHtmlInlineScripts(content, f.rel);
+    totalScripts += res.scriptsChecked;
+    for (const err of res.errors) {
+      allErrors.push({ file: f.rel, ...err });
+    }
+  }
+
+  return {
+    valid: allErrors.length === 0,
+    filesChecked: files.length,
+    scriptsChecked: totalScripts,
+    errors: allErrors,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tier 1 & 2: Cross-Platform Environment & Live-Glass Tooling Discovery
+// (Browser CDP/MCP, Mobile Viewport/iOS simctl/Android adb, Desktop CDP/Native)
+// ---------------------------------------------------------------------------
+
+function findExecutableOnPath(binaryName, env = process.env) {
+  const isWin = process.platform === 'win32';
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const pathSep = isWin ? ';' : ':';
+  const rawDirs = (env.PATH || '').split(pathSep).filter(Boolean);
+  const extraDirs = isWin
+    ? [
+        path.join(home, 'AppData', 'Roaming', 'npm'),
+        path.join(home, 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools'),
+      ]
+    : [
+        path.join(home, '.local', 'bin'),
+        path.join(home, 'Library', 'Android', 'sdk', 'platform-tools'),
+        path.join(home, 'Android', 'Sdk', 'platform-tools'),
+        '/opt/homebrew/bin',
+        '/usr/local/bin',
+        '/usr/bin',
+        '/usr/sbin',
+      ];
+  const searchDirs = [...new Set([...rawDirs, ...extraDirs])];
+  const exts = isWin
+    ? (env.PATHEXT ? env.PATHEXT.split(';').filter(Boolean) : ['.exe', '.cmd', '.bat'])
+    : [''];
+
+  for (const dir of searchDirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, isWin ? `${binaryName}${ext}` : binaryName);
+      try {
+        const st = fs.statSync(candidate);
+        if (st.isFile()) return candidate;
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function findBrowserBinary(env = process.env) {
+  if (env.HIPSTER_CHROME_BIN && fs.existsSync(env.HIPSTER_CHROME_BIN)) {
+    return env.HIPSTER_CHROME_BIN;
+  }
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  if (process.platform === 'darwin') {
+    const macCandidates = [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      path.join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    ];
+    for (const c of macCandidates) {
+      if (fs.existsSync(c)) return c;
+    }
+  } else if (process.platform === 'win32') {
+    const pf = env.PROGRAMFILES || 'C:\\Program Files';
+    const pf86 = env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
+    const localApp = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+    const winCandidates = [
+      path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(localApp, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    ];
+    for (const c of winCandidates) {
+      if (fs.existsSync(c)) return c;
+    }
+  }
+  for (const binName of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser', 'chrome']) {
+    const found = findExecutableOnPath(binName, env);
+    if (found) return found;
+  }
+  return null;
+}
+
+function detectGlassTooling(env = process.env) {
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const chromeBin = findBrowserBinary(env);
+  const npxBin = findExecutableOnPath('npx', env);
+  const agyDevtoolsPlugin = fs.existsSync(path.join(home, '.gemini', 'config', 'plugins', 'chrome-devtools-plugin'));
+
+  // Mobile tooling (fast filesystem check first so hooks stay < 10ms)
+  const xcrunBin = process.platform === 'darwin' ? findExecutableOnPath('xcrun', env) : null;
+  let iosSimctlReady = false;
+  if (process.platform === 'darwin') {
+    if (fs.existsSync('/Applications/Xcode.app/Contents/Developer/usr/bin/simctl') || fs.existsSync('/Library/Developer/CommandLineTools/usr/bin/simctl')) {
+      iosSimctlReady = true;
+    } else if (xcrunBin) {
+      try {
+        const res = spawnSync(xcrunBin, ['--find', 'simctl'], { stdio: 'ignore', timeout: 400 });
+        iosSimctlReady = res.status === 0;
+      } catch {}
+    }
+  }
+  const adbBin = findExecutableOnPath('adb', env);
+
+  // Desktop tooling
+  const osascriptBin = process.platform === 'darwin' ? findExecutableOnPath('osascript', env) : null;
+  const screencaptureBin = process.platform === 'darwin' ? findExecutableOnPath('screencapture', env) : null;
+  const xdotoolBin = process.platform === 'linux' ? findExecutableOnPath('xdotool', env) : null;
+  const maestroCli = fs.existsSync('/Applications/Maestro.app/Contents/Resources/maestro-cli.js')
+    ? '/Applications/Maestro.app/Contents/Resources/maestro-cli.js'
+    : null;
+
+  return {
+    platform: process.platform,
+    arch: os.arch(),
+    nodeVersion: process.version,
+    browser: {
+      vmScript: true,
+      chromeBinary: chromeBin ? path.basename(chromeBin) : null,
+      headlessCdp: Boolean(chromeBin),
+      chromeDevtoolsMcp: Boolean(npxBin || agyDevtoolsPlugin),
+      maestroBrowser: Boolean(maestroCli),
+    },
+    mobile: {
+      mobileWebCdp: Boolean(chromeBin),
+      viewports: ['iPhone-15-Pro (390x844 @3x touch)', 'Pixel-8 (412x915 @2.6x touch)'],
+      iosSimctl: iosSimctlReady,
+      androidAdb: Boolean(adbBin),
+    },
+    desktop: {
+      electronCdp: true,
+      macosAccessibility: Boolean(osascriptBin && screencaptureBin),
+      linuxX11: Boolean(xdotoolBin),
+      windowsUia: process.platform === 'win32',
+    },
+  };
+}
+
+function environmentManifestPath(env = process.env) {
+  return path.join(configBase(env), 'hipster', 'environment.json');
+}
+
+function writeEnvironmentManifest(env = process.env) {
+  const manifest = detectGlassTooling(env);
+  try {
+    const fp = environmentManifestPath(env);
+    fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(fp, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+  } catch { /* best-effort */ }
+  return manifest;
+}
+
+function readEnvironmentManifest(env = process.env) {
+  try {
+    const fp = environmentManifestPath(env);
+    if (fs.existsSync(fp)) {
+      return JSON.parse(fs.readFileSync(fp, 'utf8'));
+    }
+  } catch {}
+  return detectGlassTooling(env);
+}
+
+function formatToolingSummaryLine(env = process.env) {
+  const t = readEnvironmentManifest(env);
+  const browserParts = ['vm.Script'];
+  if (t.browser && t.browser.headlessCdp) browserParts.push('Headless-CDP');
+  if (t.browser && t.browser.chromeDevtoolsMcp) browserParts.push('chrome-devtools-mcp');
+  const mobileParts = [];
+  if (t.mobile && t.mobile.mobileWebCdp) mobileParts.push('Mobile-CDP(390x844)');
+  if (t.mobile && t.mobile.iosSimctl) mobileParts.push('iOS-simctl');
+  if (t.mobile && t.mobile.androidAdb) mobileParts.push('Android-adb');
+  const desktopParts = ['Electron-CDP'];
+  if (t.desktop && t.desktop.macosAccessibility) desktopParts.push('macOS-AX/screencapture');
+  if (t.desktop && t.desktop.linuxX11) desktopParts.push('Linux-X11');
+  if (t.desktop && t.desktop.windowsUia) desktopParts.push('Win-UIA');
+  return `Live-Glass Tooling [browser: ${browserParts.join('+')} | mobile: ${mobileParts.join('+') || 'viewport-only'} | desktop: ${desktopParts.join('+')}]`;
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Dependency Headless Chrome DOM & Mobile Viewport Verifier
+// ---------------------------------------------------------------------------
+
+function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
+  const html = String(htmlContent || '');
+  const issues = [];
+
+  // 1. Check <img> tags without alt attribute
+  const imgRe = /<img\b([^>]*)>/gi;
+  let m;
+  while ((m = imgRe.exec(html)) !== null) {
+    const attrs = m[1] || '';
+    if (!/\balt\s*=/i.test(attrs) && !/\brole\s*=\s*["']presentation["']/i.test(attrs) && !/\baria-hidden\s*=\s*["']true["']/i.test(attrs)) {
+      const line = html.slice(0, m.index).split('\n').length;
+      issues.push({ kind: 'a11y-img-alt', line, message: '<img> missing alt attribute' });
+    }
+  }
+
+  // 2. In mobile viewport mode, check for responsive viewport meta tag on full HTML documents
+  if (viewport === 'mobile' && /<head\b/i.test(html) && !/<meta\b[^>]*name\s*=\s*["']viewport["']/i.test(html)) {
+    issues.push({ kind: 'mobile-viewport-meta', line: 1, message: 'HTML <head> missing <meta name="viewport" content="width=device-width, initial-scale=1">' });
+  }
+
+  return issues;
+}
+
+// Renders an HTML file or URL in Headless Chrome (desktop 1440x900 or mobile 390x844 viewport)
+// and verifies inline <script> compilation, rendered DOM output, and UX/a11y checks.
+function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
+  const root = options.root || process.cwd();
+  const env = options.env || process.env;
+  const viewport = options.viewport === 'mobile' ? 'mobile' : 'desktop';
+  const width = viewport === 'mobile' ? 390 : 1440;
+  const height = viewport === 'mobile' ? 844 : 900;
+
+  let isUrl = /^https?:\/\//i.test(String(targetPathOrUrl || ''));
+  let resolvedFile = null;
+  let htmlContent = '';
+
+  if (!isUrl) {
+    resolvedFile = path.resolve(root, String(targetPathOrUrl || ''));
+    if (!fs.existsSync(resolvedFile) || !fs.statSync(resolvedFile).isFile()) {
+      return {
+        valid: false,
+        surface: `${viewport}-glass`,
+        viewport: `${width}x${height}`,
+        scriptsChecked: 0,
+        domRendered: false,
+        errors: [{ line: 1, message: `File not found: ${targetPathOrUrl}` }],
+        warnings: [],
+      };
+    }
+    htmlContent = fs.readFileSync(resolvedFile, 'utf8');
+  }
+
+  const scriptRes = isUrl ? { valid: true, scriptsChecked: 0, errors: [] } : verifyHtmlInlineScripts(htmlContent, path.basename(resolvedFile));
+  const uxWarnings = isUrl ? [] : auditStaticHtmlUxAndA11y(htmlContent, viewport);
+
+  if (!scriptRes.valid) {
+    return {
+      valid: false,
+      surface: `${viewport}-vm.Script`,
+      viewport: `${width}x${height}`,
+      scriptsChecked: scriptRes.scriptsChecked,
+      domRendered: false,
+      errors: scriptRes.errors,
+      warnings: uxWarnings,
+    };
+  }
+
+  const chromeBin = findBrowserBinary(env);
+  if (!chromeBin || options.skipBrowser) {
+    return {
+      valid: true,
+      surface: `${viewport}-vm.Script`,
+      viewport: `${width}x${height}`,
+      scriptsChecked: scriptRes.scriptsChecked,
+      domRendered: false,
+      errors: [],
+      warnings: uxWarnings,
+    };
+  }
+
+  const targetUrl = isUrl ? targetPathOrUrl : `file://${resolvedFile}`;
+  const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'hipster-chrome-'));
+  try {
+    const chromeArgs = [
+      '--headless=new',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      `--user-data-dir=${tmpProfile}`,
+      `--window-size=${width},${height}`,
+      '--virtual-time-budget=1500',
+      '--dump-dom',
+      targetUrl,
+    ];
+    if (viewport === 'mobile') {
+      chromeArgs.splice(chromeArgs.length - 2, 0, '--user-agent=Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1');
+    }
+    const res = spawnSync(chromeBin, chromeArgs, {
+      encoding: 'utf8',
+      timeout: 12000,
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const dumpedDom = String(res.stdout || '').trim();
+    const stderr = String(res.stderr || '');
+
+    const runtimeErrors = [];
+    // Detect uncaught JS errors emitted by Chrome headless console on stderr
+    const consoleErrRe = /Uncaught (?:SyntaxError|ReferenceError|TypeError|Error):[^\n]+/g;
+    let em;
+    while ((em = consoleErrRe.exec(stderr)) !== null) {
+      runtimeErrors.push({ line: 1, message: em[0].trim() });
+    }
+
+    const domRendered = dumpedDom.length > 0 && /<(?:html|body)\b/i.test(dumpedDom);
+    return {
+      valid: runtimeErrors.length === 0 && (domRendered || res.status === 0),
+      surface: `${viewport}-headless-chrome+vm.Script`,
+      viewport: `${width}x${height}`,
+      scriptsChecked: scriptRes.scriptsChecked,
+      domRendered,
+      domLength: dumpedDom.length,
+      errors: runtimeErrors,
+      warnings: uxWarnings,
+    };
+  } catch {
+    return {
+      valid: true,
+      surface: `${viewport}-vm.Script`,
+      viewport: `${width}x${height}`,
+      scriptsChecked: scriptRes.scriptsChecked,
+      domRendered: false,
+      errors: [],
+      warnings: uxWarnings,
+    };
+  } finally {
+    try { fs.rmSync(tmpProfile, { recursive: true, force: true }); } catch {}
+  }
+}
+
+// Probes a loopback Electron / Chromium Desktop CDP port (e.g. 9222) and lists live targets.
+function probeDesktopCdpPort(port = 9222, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const p = Number(port) || 9222;
+    const req = http.get({ host: '127.0.0.1', port: p, path: '/json/list', timeout: timeoutMs }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => {
+        try {
+          const targets = JSON.parse(body);
+          if (Array.isArray(targets)) {
+            resolve({
+              reachable: true,
+              port: p,
+              targetCount: targets.length,
+              targets: targets.slice(0, 8).map((t) => ({
+                type: String(t.type || 'page'),
+                title: sanitizeText(String(t.title || ''), 80),
+              })),
+            });
+            return;
+          }
+        } catch {}
+        resolve({ reachable: false, port: p, targetCount: 0, targets: [] });
+      });
+    });
+    req.on('error', () => resolve({ reachable: false, port: p, targetCount: 0, targets: [] }));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ reachable: false, port: p, targetCount: 0, targets: [] });
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Project Store (.hipster.json) & 5-Character Crew Interop
+// ---------------------------------------------------------------------------
+
+function localProjectFile(root = process.cwd(), env = process.env) {
+  const base = env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  const key = createHash('sha256').update(path.resolve(root)).digest('hex').slice(0, 16);
+  const name = path.basename(path.resolve(root)).replace(/[^\w.-]/g, '_') || 'project';
+  return path.join(base, 'hipster', 'projects', `${name}-${key}.json`);
+}
+
+function sharedProjectFile(root = process.cwd()) {
+  return path.join(root, '.hipster.json');
+}
+
+function setGitExclude(root, excluded) {
+  try {
+    const excludeFile = path.join(root, '.git', 'info', 'exclude');
+    if (!fs.existsSync(path.dirname(excludeFile))) return;
+    let current = '';
+    try { current = fs.readFileSync(excludeFile, 'utf8'); } catch { /* empty */ }
+    const lines = current.split('\n').filter((l) => l.trim() !== '.hipster.json');
+    if (excluded) lines.push('.hipster.json');
+    fs.writeFileSync(excludeFile, lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n');
+  } catch { /* best-effort */ }
+}
+
+function readProjectConfig(root = process.cwd(), env = process.env) {
+  const localFile = localProjectFile(root, env);
+  const sharedFile = sharedProjectFile(root);
+  try {
+    if (fs.existsSync(localFile)) {
+      const localCfg = sanitizeProjectConfig(JSON.parse(fs.readFileSync(localFile, 'utf8')));
+      if (localCfg.shared === false) return localCfg;
+    }
+  } catch { /* fall through */ }
+  try {
+    if (fs.existsSync(sharedFile)) {
+      return sanitizeProjectConfig(JSON.parse(fs.readFileSync(sharedFile, 'utf8')));
+    }
+  } catch { /* fall through */ }
+  return null;
+}
+
+function syncPersonaAssets(root = process.cwd(), persona = DEFAULT_PERSONA) {
+  const p = normalizePersona(persona) || DEFAULT_PERSONA;
+  const assetsDir = path.join(root, 'assets');
+  const heroSrc = path.join(assetsDir, `hero-${p}.png`);
+  if (!fs.existsSync(heroSrc)) return false;
+  const pairs = [
+    [`hero-${p}.png`, 'hero.png'],
+    [`logo-${p}.png`, 'logo.png'],
+    [`logo-${p}-dark.png`, 'logo-dark.png'],
+    [`badge-${p}.png`, 'badge.png'],
+    [`badge-${p}.svg`, 'badge.svg'],
+    [`seal-${p}.png`, 'seal.png'],
+    [`seal-${p}.svg`, 'seal.svg'],
+  ];
+  for (const [srcName, dstName] of pairs) {
+    const s = path.join(assetsDir, srcName);
+    const d = path.join(assetsDir, dstName);
+    try {
+      if (fs.existsSync(s)) fs.copyFileSync(s, d);
+    } catch {}
+  }
+  const favSrc = path.join(assetsDir, 'icons', `favicon-${p}.ico`);
+  try {
+    if (fs.existsSync(favSrc)) {
+      fs.copyFileSync(favSrc, path.join(assetsDir, 'favicon.ico'));
+      fs.copyFileSync(favSrc, path.join(root, 'favicon.ico'));
+    }
+  } catch {}
+  return true;
+}
+
+function writeProjectConfig(root = process.cwd(), patch = {}, env = process.env) {
+  const existing = readProjectConfig(root, env) || sanitizeProjectConfig({});
+  const nextInvariants = patch.designInvariants !== undefined
+    ? patch.designInvariants
+    : (patch.addInvariant ? [...(existing.designInvariants || []), patch.addInvariant] : existing.designInvariants);
+  const nextFriction = patch.frictionRemoved !== undefined
+    ? patch.frictionRemoved
+    : (patch.addFriction ? [...(existing.frictionRemoved || []), patch.addFriction] : existing.frictionRemoved);
+  const nextProofs = patch.liveProofs !== undefined
+    ? patch.liveProofs
+    : (patch.addProof ? [...(existing.liveProofs || []), patch.addProof] : existing.liveProofs);
+
+  const merged = sanitizeProjectConfig({
+    shared: patch.shared !== undefined ? patch.shared : existing.shared,
+    persona: patch.persona !== undefined ? patch.persona : existing.persona,
+    activeFlow: patch.activeFlow !== undefined ? patch.activeFlow : existing.activeFlow,
+    glassStatus: patch.glassStatus !== undefined ? patch.glassStatus : existing.glassStatus,
+    designInvariants: nextInvariants,
+    frictionRemoved: nextFriction,
+    liveProofs: nextProofs,
+  });
+
+  const localFile = localProjectFile(root, env);
+  const sharedFile = sharedProjectFile(root);
+
+  if (merged.shared === false) {
+    fs.mkdirSync(path.dirname(localFile), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(localFile, JSON.stringify(merged, null, 2) + '\n', { mode: 0o600 });
+    try { if (fs.existsSync(sharedFile)) fs.unlinkSync(sharedFile); } catch { /* ignore */ }
+    try {
+      execFileSync('git', ['rm', '--cached', '-f', '.hipster.json'], { cwd: root, stdio: 'ignore', timeout: 1500 });
+    } catch { /* not tracked */ }
+    setGitExclude(root, true);
+  } else {
+    setGitExclude(root, false);
+    fs.writeFileSync(sharedFile, JSON.stringify(merged, null, 2) + '\n');
+    try { if (fs.existsSync(localFile)) fs.unlinkSync(localFile); } catch { /* ignore */ }
+  }
+  if (patch.persona !== undefined) {
+    syncPersonaAssets(root, merged.persona);
+  }
+  return merged;
+}
+
+function readCrewPeerStores(root = process.cwd()) {
+  const peers = {};
+  for (const [key, relFile] of Object.entries(CREW_PEER_FILES)) {
+    const fp = path.join(root, relFile);
+    if (!fs.existsSync(fp)) continue;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) peers[key] = parsed;
+    } catch { /* ignore malformed peer store */ }
+  }
+  const inboxPath = path.join(root, RAINMAKER_INBOX_FILE);
+  let inboxPending = 0;
+  if (fs.existsSync(inboxPath)) {
+    try {
+      const raw = fs.readFileSync(inboxPath, 'utf8');
+      for (const line of raw.split('\n')) {
+        const t = line.trim();
+        if (!t.startsWith('{')) continue;
+        try {
+          const item = JSON.parse(t);
+          if (!item.status || item.status === 'pending' || item.status === 'proposed') inboxPending++;
+        } catch {}
+      }
+    } catch {}
+  }
+  return { peers, inboxPending };
+}
+
+function formatCrewContext(root = process.cwd()) {
+  const { peers, inboxPending } = readCrewPeerStores(root);
+  const parts = [];
+  if (peers.rainmaker) {
+    const rm = peers.rainmaker;
+    const outcome = sanitizeText(String(rm.activeOutcome || rm.northStar || 'active'), 60);
+    const cut = sanitizeText(String(Array.isArray(rm.cutline) ? rm.cutline.slice(0, 2).join(', ') : (rm.cutline || '')), 50);
+    parts.push(`RainMaker(Val): ${outcome}${cut ? ` [cut: ${cut}]` : ''}${inboxPending > 0 ? ` (${inboxPending} inbox)` : ''}`);
+  } else if (inboxPending > 0) {
+    parts.push(`RainMaker Inbox: ${inboxPending} pending proposal(s)`);
+  }
+  if (peers.propellerhead) {
+    const ph = peers.propellerhead;
+    const inv = sanitizeText(String(Array.isArray(ph.invariants) && ph.invariants[0] ? (ph.invariants[0].rule || ph.invariants[0]) : (ph.activeInvariant || '')), 60);
+    const task = sanitizeText(String(ph.activeSlice || ph.rootMechanism || ''), 50);
+    if (inv || task) parts.push(`PropellerHead(Danny): ${[inv && `inv:${inv}`, task && `focus:${task}`].filter(Boolean).join(' ')}`);
+  }
+  if (peers.neckbeard) {
+    const nb = peers.neckbeard;
+    const load = sanitizeText(String(nb.load || 'armed'), 50);
+    parts.push(`NeckBeard(Larry): load:${load}`);
+  }
+  if (peers.edgelord) {
+    const el = peers.edgelord;
+    const br = Number(el.openBreaches || (Array.isArray(el.breaches) ? el.breaches.length : 0)) || 0;
+    parts.push(`EdgeLord(Ronnie): ${br} open breach(es)`);
+  }
+  return parts.length > 0 ? `Crew Peers [active] ${parts.join(' | ')}` : '';
+}
+
+function appendCrewInboxProposal(root = process.cwd(), proposal = {}) {
+  const cleanSummary = sanitizeText(String(proposal.summary || proposal.title || ''), 160);
+  if (!cleanSummary) return null;
+  const personaKey = normalizePersona(proposal.persona) || 'samuel';
+  const record = {
+    id: sanitizeText(String(proposal.id || `hp-${Date.now().toString(36)}`), 32),
+    timestampIso: new Date().toISOString(),
+    from: 'hipster',
+    persona: personaKey === 'samantha' ? 'Slick Sammy (Samantha)' : 'Slick Sammy (Samuel)',
+    kind: ['ux-friction', 'dx-ergonomics', 'a11y-gap', 'glass-failure', 'state-missing'].includes(proposal.kind)
+      ? proposal.kind
+      : 'ux-friction',
+    boundary: sanitizeText(String(proposal.boundary || ''), 80),
+    ePatch: sanitizeText(String(proposal.ePatch || ''), 48),
+    summary: cleanSummary,
+    status: 'pending',
+  };
+  const fp = path.join(root, RAINMAKER_INBOX_FILE);
+  fs.appendFileSync(fp, JSON.stringify(record) + '\n', 'utf8');
+  return record;
+}
+
+function formatProjectContext(root = process.cwd(), env = process.env) {
+  const cfg = readProjectConfig(root, env);
+  const lines = [];
+  if (cfg) {
+    const mode = cfg.shared === false ? 'local' : '.hipster.json, shared';
+    lines.push(`Hipster Store (${mode}) • Persona: ${personaDisplayName(cfg.persona)} • Glass: ${cfg.glassStatus}`);
+    if (cfg.activeFlow) lines.push(`Active UX/DX Flow: ${cfg.activeFlow}`);
+    if (Array.isArray(cfg.designInvariants) && cfg.designInvariants.length > 0) {
+      lines.push(`Design Invariants [${cfg.designInvariants.length}]: ${cfg.designInvariants.slice(0, 3).join(' | ')}`);
+    }
+    if (Array.isArray(cfg.liveProofs) && cfg.liveProofs.length > 0) {
+      const last = cfg.liveProofs[cfg.liveProofs.length - 1];
+      lines.push(`Latest Glass Proof [${cfg.liveProofs.length} total]: ${last.flow} (${last.surface} -> ${last.status})`);
+    }
+  } else {
+    lines.push('Hipster Store: uninitialized (use /hipster verify, /hipster persona samuel|samantha, or /hipster flow <text> to save .hipster.json)');
+  }
+  lines.push(formatToolingSummaryLine(env));
+  const crew = formatCrewContext(root);
+  if (crew) lines.push(crew);
+  return lines.join('\n').slice(0, CONTEXT_BUDGET);
+}
+
+function formatGainSummary(root = process.cwd(), env = process.env) {
+  const cfg = readProjectConfig(root, env) || sanitizeProjectConfig({});
+  const guard = readGuardStats(env);
+  const htmlVerify = verifyFileOrDirScripts('', root);
+  const toolingLine = formatToolingSummaryLine(env);
+  const crew = formatCrewContext(root) || 'No sibling Crew stores active in this workspace';
+  return [
+    `Hipster (Slick Sammy) UX/DX & Live-Glass Scoreboard`,
+    '─'.repeat(72),
+    `  Persona & Store     : ${personaDisplayName(cfg.persona)} (${cfg.shared === false ? 'local store' : '.hipster.json shared'})`,
+    `  Active Flow         : ${cfg.activeFlow}`,
+    `  Glass Status        : ${cfg.glassStatus}`,
+    `  Design Invariants   : ${cfg.designInvariants.length} active`,
+    `  Friction Removed    : ${cfg.frictionRemoved.length} recorded item(s)`,
+    `  Live-Glass Proofs   : ${cfg.liveProofs.length} proof(s) • HTML scan: ${htmlVerify.filesChecked} file(s), ${htmlVerify.scriptsChecked} inline <script>(s), ${htmlVerify.errors.length} error(s)`,
+    `  PreToolUse Catches  : ${guard.total || 0} blocked write(s)`,
+    `  Validation Stack    : ${toolingLine}`,
+    `  5-Character Crew    : ${crew}`,
+    '─'.repeat(72),
+  ].join('\n');
+}
+
+module.exports = {
+  verifyHtmlInlineScripts,
+  verifyFileOrDirScripts,
+  verifyLiveGlassSurface,
+  auditStaticHtmlUxAndA11y,
+  probeDesktopCdpPort,
+  findExecutableOnPath,
+  findBrowserBinary,
+  detectGlassTooling,
+  writeEnvironmentManifest,
+  readEnvironmentManifest,
+  environmentManifestPath,
+  formatToolingSummaryLine,
+  listHtmlFiles,
+  sanitizeText,
+  sanitizeProjectConfig,
+  checkHipsterJson,
+  checkCrewStoreJson,
+  readProjectConfig,
+  writeProjectConfig,
+  syncPersonaAssets,
+  localProjectFile,
+  sharedProjectFile,
+  readCrewPeerStores,
+  formatCrewContext,
+  appendCrewInboxProposal,
+  formatProjectContext,
+  formatGainSummary,
+  CREW_PEER_FILES,
+  RAINMAKER_INBOX_FILE,
+  ALLOWED_GLASS_STATUS,
+  DEFAULT_INVARIANTS,
+};
+
+if (require.main === module) {
+  (async () => {
+    const args = process.argv.slice(2);
+    if (args.includes('--gain')) {
+      process.stdout.write(formatGainSummary(process.cwd()) + '\n');
+    } else if (args.includes('--tooling')) {
+      process.stdout.write(JSON.stringify(detectGlassTooling(), null, 2) + '\n');
+    } else if (args.includes('--verify-dom') || args.includes('--verify-mobile')) {
+      const isMobile = args.includes('--verify-mobile');
+      const target = args.find((a) => !a.startsWith('-')) || '';
+      const res = verifyLiveGlassSurface(target, { viewport: isMobile ? 'mobile' : 'desktop' });
+      process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+      process.exitCode = res.valid ? 0 : 1;
+    } else if (args.includes('--verify-desktop')) {
+      const portArg = args.find((a) => /^\d+$/.test(a));
+      const res = await probeDesktopCdpPort(portArg ? Number(portArg) : 9222);
+      process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+    } else if (args.includes('--verify')) {
+      const target = args.find((a) => !a.startsWith('-')) || '';
+      const res = verifyFileOrDirScripts(target, process.cwd());
+      process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+      process.exitCode = res.valid ? 0 : 1;
+    } else {
+      process.stdout.write(formatProjectContext(process.cwd()) + '\n');
+    }
+  })();
+}

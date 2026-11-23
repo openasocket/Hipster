@@ -1,0 +1,43 @@
+---
+name: hipster-dx
+description: >
+  Audit or polish Developer Experience (DX), 1-command onboarding, zero-config
+  CLI ergonomics, actionable human error messages, and README/documentation
+  truth. Use for /hipster-dx, "dx review", "clean up CLI errors", "improve
+  onboarding", or "check docs parity".
+argument-hint: "[--ci]"
+---
+
+# Hipster DX (`Slick Sammy` — Branch 2: CLI Ergonomics, Human Copy & Docs Truth)
+
+Audit or refine CLI entry points, installer scripts, error messages, and documentation against the Taste & Friction Elimination Ladder in `skills/hipster/SKILL.md`.
+
+## Steps
+
+1. **Zero-Config & 1-Command Onboarding.**
+   - Verify a new developer can install, sync, and run the tool in a single command (`node scripts/install-all.js` or `npm test`) with smart defaults and zero mandatory flags.
+   - Delete redundant flags, prompts, or manual config ceremony wherever environment auto-discovery can infer the answer.
+2. **Actionable Human Error & Status Copy.**
+   - Audit every user-facing error message, warning, and status line.
+   - Replace cryptic system jargon, raw stack traces, internal variable names, or meaningless `"unset"` labels with: **(a) what happened** and **(b) the exact 1-line command or action to fix it**.
+3. **CLI Help, Completion & Output Hierarchy.**
+   - Ensure `--help`, `--dry-run`, `--json`, and status tables align cleanly, use scannable symbols (`✓`, `○`, `⚠`), and respect non-interactive pipes.
+4. **Documentation Truth Parity.**
+   - Cross-check `README.md`, `SPEC.md`, `AGENTS.md`, and inline `--help` strings against the real code and `package.json` scripts so every documented command, flag, and file path works verbatim when copy-pasted.
+
+## Output
+
+Start with:
+- `CLI / Docs surface:` entry points and docs checked.
+- `Onboarding friction:` number of commands/flags required for cold start.
+
+List findings across **Must fix** (documented command fails, raw stack trace or secret leak on user error, broken default), **Should fix** (confusing error copy, unaligned table output, stale doc flag), and **Nice to have** (shorter alias or clearer example).
+
+End with:
+- `User flow verified:`
+- `Friction removed:`
+- `Glass/CLI proof:`
+
+## Gate mode (`--ci`)
+
+When invoked with `--ci`, print the report above followed by a final JSON line: `{"verdict":"pass|fail","mustFix":N}`, with `pass` only when `mustFix` is `0`.

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "hipster",
+  "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
+  "owner": {
+    "name": "hipster contributors"
+  },
+  "plugins": [
+    {
+      "name": "hipster",
+      "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

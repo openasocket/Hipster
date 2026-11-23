@@ -1,0 +1,203 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const PITCH = 'Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.';
+
+function p(rel) {
+  return path.join(ROOT, rel);
+}
+
+function readText(rel) {
+  return fs.readFileSync(p(rel), 'utf8');
+}
+
+function readJson(rel) {
+  return JSON.parse(readText(rel));
+}
+
+test('hook file split and 8-harness adapter manifests', () => {
+  assert.strictEqual(fs.existsSync(p('hooks/hooks.json')), false);
+  assert.strictEqual(fs.existsSync(p('hooks/claude-hooks.json')), true);
+
+  const claudePlugin = readJson('.claude-plugin/plugin.json');
+  const codexPlugin = readJson('.codex-plugin/plugin.json');
+  assert.ok(Array.isArray(claudePlugin.hooks) && claudePlugin.hooks.some((h) => h.includes('hooks/claude-hooks.json')));
+  assert.ok(typeof codexPlugin.hooks === 'string' && codexPlugin.hooks.includes('hooks/claude-hooks.json'));
+
+  for (const manifest of ['plugin.json', 'skills/plugin.json', '.github/plugin/plugin.json']) {
+    assert.strictEqual('hooks' in readJson(manifest), false, `${manifest} must not have a hooks key`);
+  }
+
+  const grokMarketplace = readJson('.grok-plugin/marketplace.json');
+  assert.strictEqual(grokMarketplace.plugins[0].source, './skills');
+
+  const geminiExt = readJson('gemini-extension.json');
+  assert.strictEqual(geminiExt.contextFileName, 'AGENTS.md');
+
+  const mcpJson = readJson('.mcp.json');
+  assert.ok(mcpJson.mcpServers && mcpJson.mcpServers['chrome-devtools'], '.mcp.json must declare chrome-devtools MCP server');
+});
+
+test('repository layout matches SPEC.md target structure', () => {
+  for (const required of [
+    'AGENTS.md',
+    'README.md',
+    'SPEC.md',
+    'CREW_PROTOCOL.md',
+    'package.json',
+    'plugin.json',
+    'gemini-extension.json',
+    '.mcp.json',
+    '.claude-plugin/plugin.json',
+    '.claude-plugin/marketplace.json',
+    '.codex-plugin/plugin.json',
+    '.github/copilot-instructions.md',
+    '.github/plugin/plugin.json',
+    '.grok-plugin/marketplace.json',
+    '.opencode/plugins/hipster.mjs',
+    'pi-extension/index.js',
+    'pi-extension/package.json',
+    'agents/hipster.md',
+    'agents/hipster-verifier.md',
+    'skills/plugin.json',
+    'skills/hipster/SKILL.md',
+    'skills/hipster-ux/SKILL.md',
+    'skills/hipster-dx/SKILL.md',
+    'skills/hipster-verify/SKILL.md',
+    'skills/hipster-gain/SKILL.md',
+    'hooks/claude-hooks.json',
+    'hooks/lib.js',
+    'hooks/glass.js',
+    'hooks/guard.js',
+    'hooks/prompt.js',
+    'hooks/session-start.js',
+    'hooks/subagent-start.js',
+    'scripts/install-all.js',
+    'scripts/build-assets.py',
+    'favicon.ico',
+    'assets/hero.png',
+    'assets/hero-samuel.png',
+    'assets/hero-samantha.png',
+    'assets/hero-dual.png',
+    'assets/logo.png',
+    'assets/logo-samuel.png',
+    'assets/logo-samantha.png',
+    'assets/logo-dark.png',
+    'assets/logo-samuel-dark.png',
+    'assets/logo-samantha-dark.png',
+    'assets/badge.png',
+    'assets/badge.svg',
+    'assets/badge-samuel.svg',
+    'assets/badge-samantha.svg',
+    'assets/seal.png',
+    'assets/seal.svg',
+    'assets/seal-samuel.svg',
+    'assets/seal-samantha.svg',
+    'assets/favicon.ico',
+    'assets/icons/icon-1024.png',
+    'assets/icons/icon-samuel-1024.png',
+    'assets/icons/icon-samantha-1024.png',
+    'assets/icons/favicon-samuel.ico',
+    'assets/icons/favicon-samantha.ico',
+    'assets/icons/hipster.icns',
+  ]) {
+    assert.strictEqual(fs.existsSync(p(required)), true, `${required} must exist`);
+  }
+});
+
+test('core ruleset parity, line limits, required gates, and forbidden terms', () => {
+  const skillRaw = readText('skills/hipster/SKILL.md');
+  const skillBody = skillRaw.replace(/^---[\s\S]*?---\s*/, '');
+  const agents = readText('AGENTS.md');
+
+  assert.ok(skillBody.trimEnd().split('\n').length <= 110, 'skill body after frontmatter must be <= 110 lines');
+  assert.ok(agents.trimEnd().split('\n').length <= 110, 'AGENTS.md must be <= 110 lines');
+  assert.strictEqual(skillBody.trim(), agents.trim(), 'skills/hipster/SKILL.md body and AGENTS.md must be identical');
+
+  const requiredPhrases = [
+    'Slick Sammy',
+    'The 5-Second Test:',
+    'Where Is the Friction or Blind Spot?',
+    'Are All 5 States Finished?',
+    'Did It Actually Render & Run on the Glass?',
+    'Delete the step before styling the step:',
+    'Reuse the house design system and tokens:',
+    'Never truncate without an escape hatch:',
+    'Replace system jargon with human outcomes:',
+    'Verify on the real surface:',
+    '- **Obvious:**',
+    '- **Polished:**',
+    '- **Live-Verified:**',
+    '.hipster.json',
+    '.rainmaker-inbox.jsonl',
+    '[HIPSTER-VERIFIED',
+  ];
+
+  for (const phrase of requiredPhrases) {
+    assert.ok(skillRaw.includes(phrase), `skills/hipster/SKILL.md missing: ${phrase}`);
+    assert.ok(agents.includes(phrase), `AGENTS.md missing: ${phrase}`);
+  }
+
+  const forbidden = [
+    'CLAUDE_PLUGIN_ROOT',
+    'hookSpecificOutput',
+  ];
+
+  for (const file of [
+    'skills/hipster/SKILL.md',
+    'AGENTS.md',
+    'skills/hipster-ux/SKILL.md',
+    'skills/hipster-dx/SKILL.md',
+    'skills/hipster-verify/SKILL.md',
+  ]) {
+    const content = readText(file);
+    for (const term of forbidden) {
+      assert.ok(!content.includes(term), `${file} must not contain "${term}"`);
+    }
+  }
+});
+
+test('shared description pitch across manifests, README, and zero local paths', () => {
+  assert.strictEqual(readJson('package.json').description, PITCH);
+  assert.strictEqual(readJson('.claude-plugin/plugin.json').description, PITCH);
+  const claudeMarketplace = readJson('.claude-plugin/marketplace.json');
+  assert.strictEqual(claudeMarketplace.description, PITCH);
+  assert.strictEqual(claudeMarketplace.plugins[0].description, PITCH);
+  assert.strictEqual(readJson('.codex-plugin/plugin.json').description, PITCH);
+  assert.strictEqual(readJson('.github/plugin/plugin.json').description, PITCH);
+  assert.strictEqual(readJson('plugin.json').description, PITCH);
+  assert.strictEqual(readJson('skills/plugin.json').description, PITCH);
+  assert.strictEqual(readJson('gemini-extension.json').description, PITCH);
+  assert.strictEqual(readJson('.grok-plugin/marketplace.json').plugins[0].description, PITCH);
+
+  const readme = readText('README.md');
+  for (const s of [
+    PITCH,
+    'claude plugin marketplace add openasocket/Hipster',
+    'claude plugin install hipster@hipster',
+    'codex plugin marketplace add openasocket/Hipster',
+    'codex plugin add hipster@hipster',
+    'copilot plugin marketplace add openasocket/Hipster',
+    'copilot plugin install hipster@hipster',
+    'grok plugin install openasocket/Hipster --trust',
+    'agy plugin install https://github.com/openasocket/Hipster',
+    'gemini extensions install https://github.com/openasocket/Hipster',
+    'node scripts/install-all.js',
+  ]) {
+    assert.ok(readme.includes(s), `README.md missing: ${s}`);
+  }
+
+  const localUserPathRe = new RegExp('/' + '(?:Users|home)/[A-Za-z0-9_-]+');
+  for (const doc of ['README.md', 'AGENTS.md', 'SPEC.md', 'CREW_PROTOCOL.md', '.github/copilot-instructions.md']) {
+    const text = readText(doc);
+    assert.ok(!localUserPathRe.test(text), `${doc} must not contain local user home directory paths`);
+    assert.ok(!text.includes('dev-' + 'shit'), `${doc} must not contain local workspace paths`);
+  }
+
+  const lib = readText('hooks/lib.js');
+  assert.ok(lib.includes('Switch with /hipster, /sammy, $hipster, or @hipster, then lite, full, paranoid, or off.'));
+});

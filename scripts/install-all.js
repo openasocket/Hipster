@@ -1,0 +1,553 @@
+#!/usr/bin/env node
+'use strict';
+// Cross-platform (Windows, macOS, Linux) auto-discovery installer, harness updater,
+// and Live-Glass Validation Toolchain provisioner for Hipster (Slick Sammy).
+//
+// 1. Syncs Hipster skills, subagents, hooks, and .mcp.json across all 8 compatible AI coding
+//    agent harnesses (Claude Code, OpenAI Codex, GitHub Copilot CLI, Grok CLI, Antigravity CLI,
+//    Gemini CLI, Pi / Oh My Pi, OpenCode / Kilo Code).
+// 2. Discovers and provisions the user's Browser, Mobile, and Desktop live-glass validation
+//    tooling (Headless Chrome/Chromium CDP, chrome-devtools-mcp across MCP-capable harnesses,
+//    iOS Simulator xcrun simctl, Android adb, Electron loopback CDP, and native OS accessibility),
+//    saving the capability manifest to ~/.config/hipster/environment.json.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { detectGlassTooling, writeEnvironmentManifest } = require('../hooks/glass');
+
+const ROOT = path.resolve(__dirname, '..');
+const REPO_SLUG = 'openasocket/Hipster';
+const REPO_URL = 'https://github.com/openasocket/Hipster';
+
+const SYNC_ITEMS = [
+  'AGENTS.md',
+  'README.md',
+  'SPEC.md',
+  'CREW_PROTOCOL.md',
+  'package.json',
+  'plugin.json',
+  'gemini-extension.json',
+  '.mcp.json',
+  '.claude-plugin',
+  '.codex-plugin',
+  '.github',
+  '.grok-plugin',
+  '.opencode',
+  'pi-extension',
+  'agents',
+  'skills',
+  'hooks',
+  'assets',
+  'favicon.ico',
+];
+
+function readCurrentVersion() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+}
+
+function getHomeDir(env = process.env) {
+  return env.HOME || env.USERPROFILE || os.homedir();
+}
+
+function findBinaryOnPath(binaryName, env = process.env) {
+  const isWin = process.platform === 'win32';
+  const home = getHomeDir(env);
+  const pathSep = isWin ? ';' : ':';
+  const rawDirs = (env.PATH || '').split(pathSep).filter(Boolean);
+  const extraDirs = isWin
+    ? [
+        path.join(home, '.grok', 'bin'),
+        path.join(home, 'AppData', 'Roaming', 'npm'),
+        path.join(home, 'AppData', 'Local', 'Programs'),
+      ]
+    : [
+        path.join(home, '.grok', 'bin'),
+        path.join(home, '.local', 'bin'),
+        '/opt/homebrew/bin',
+        '/usr/local/bin',
+      ];
+  const searchDirs = [...new Set([...rawDirs, ...extraDirs])];
+  const exts = isWin
+    ? (env.PATHEXT ? env.PATHEXT.split(';').filter(Boolean) : ['.exe', '.cmd', '.bat', '.ps1'])
+    : [''];
+
+  for (const dir of searchDirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, isWin ? `${binaryName}${ext}` : binaryName);
+      try {
+        const st = fs.statSync(candidate);
+        if (st.isFile()) return candidate;
+      } catch {
+        continue;
+      }
+    }
+  }
+  return null;
+}
+
+function runCliSafe(binPath, args, env = process.env, timeoutMs = 25000) {
+  if (!binPath || !Array.isArray(args)) return { ok: false, status: -1, stdout: '', stderr: 'invalid command' };
+  const isWinCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(binPath);
+  const res = spawnSync(binPath, args, {
+    cwd: ROOT,
+    env,
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    shell: isWinCmd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return {
+    ok: res.status === 0,
+    status: res.status ?? -1,
+    stdout: String(res.stdout || '').trim(),
+    stderr: String(res.stderr || '').trim(),
+  };
+}
+
+function copyTreeFiltered(srcDir, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const item of SYNC_ITEMS) {
+    const srcPath = path.join(srcDir, item);
+    if (!fs.existsSync(srcPath)) continue;
+    const destPath = path.join(destDir, item);
+    fs.cpSync(srcPath, destPath, { recursive: true, force: true });
+  }
+}
+
+function getLatestCommitSha() {
+  const gitBin = findBinaryOnPath('git');
+  if (!gitBin) return '';
+  const res = runCliSafe(gitBin, ['rev-parse', 'HEAD'], process.env, 5000);
+  return res.ok ? res.stdout.slice(0, 40) : '';
+}
+
+function ensureJsonMcpServer(jsonFilePath, serverName, serverSpec) {
+  let data = {};
+  try {
+    if (fs.existsSync(jsonFilePath)) {
+      const raw = fs.readFileSync(jsonFilePath, 'utf8').trim();
+      if (raw) data = JSON.parse(raw);
+    }
+  } catch {
+    data = {};
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+  data.mcpServers = data.mcpServers && typeof data.mcpServers === 'object' ? data.mcpServers : {};
+  if (!data.mcpServers[serverName]) {
+    data.mcpServers[serverName] = serverSpec;
+    fs.mkdirSync(path.dirname(jsonFilePath), { recursive: true });
+    fs.writeFileSync(jsonFilePath, JSON.stringify(data, null, 2) + '\n');
+    return true;
+  }
+  return false;
+}
+
+function syncClaudeCode(binPath, home, version, commitSha, opts) {
+  const claudeRoot = opts.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  const pluginsRoot = path.join(claudeRoot, 'plugins');
+  const hasDir = fs.existsSync(claudeRoot);
+  if (!binPath && !hasDir) return { harness: 'Claude Code', detected: false, action: 'skipped (not installed)' };
+  if (opts.dryRun) {
+    return { harness: 'Claude Code', detected: true, binary: binPath || claudeRoot, action: `would update to v${version} + wire .mcp.json (chrome-devtools)` };
+  }
+
+  const actions = [];
+  if (binPath) {
+    runCliSafe(binPath, ['plugin', 'marketplace', 'add', REPO_SLUG], opts.env);
+    runCliSafe(binPath, ['plugin', 'marketplace', 'update', 'hipster'], opts.env);
+    const up = runCliSafe(binPath, ['plugin', 'update', 'hipster@hipster'], opts.env);
+    if (!up.ok) {
+      runCliSafe(binPath, ['plugin', 'install', 'hipster@hipster'], opts.env);
+    }
+    actions.push('CLI updated');
+  }
+
+  if (fs.existsSync(pluginsRoot)) {
+    const mpDir = path.join(pluginsRoot, 'marketplaces', 'hipster');
+    copyTreeFiltered(ROOT, mpDir);
+
+    const cacheParent = path.join(pluginsRoot, 'cache', 'hipster', 'hipster');
+    const targetCacheDir = path.join(cacheParent, version);
+    copyTreeFiltered(ROOT, targetCacheDir);
+    if (fs.existsSync(cacheParent)) {
+      for (const sub of fs.readdirSync(cacheParent)) {
+        const subPath = path.join(cacheParent, sub);
+        if (sub !== version && fs.statSync(subPath).isDirectory()) {
+          copyTreeFiltered(ROOT, subPath);
+        }
+      }
+    }
+
+    const installedFile = path.join(pluginsRoot, 'installed_plugins.json');
+    if (fs.existsSync(installedFile)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(installedFile, 'utf8'));
+        data.plugins = data.plugins || {};
+        const nowIso = new Date().toISOString();
+        const prevEntry = Array.isArray(data.plugins['hipster@hipster']) && data.plugins['hipster@hipster'][0];
+        data.plugins['hipster@hipster'] = [
+          {
+            scope: (prevEntry && prevEntry.scope) || 'user',
+            installPath: targetCacheDir,
+            version,
+            installedAt: (prevEntry && prevEntry.installedAt) || nowIso,
+            lastUpdated: nowIso,
+            ...(commitSha ? { gitCommitSha: commitSha } : {}),
+          },
+        ];
+        fs.writeFileSync(installedFile, JSON.stringify(data, null, 2) + '\n');
+      } catch {}
+    }
+
+    const settingsFile = path.join(claudeRoot, 'settings.json');
+    if (fs.existsSync(settingsFile)) {
+      try {
+        const s = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+        s.enabledPlugins = s.enabledPlugins || {};
+        s.enabledPlugins['hipster@hipster'] = true;
+        fs.writeFileSync(settingsFile, JSON.stringify(s, null, 2) + '\n');
+      } catch {}
+    }
+    actions.push(`cache + .mcp.json synced -> v${version}`);
+  }
+
+  return { harness: 'Claude Code', detected: true, binary: binPath || claudeRoot, action: actions.join(' · ') };
+}
+
+function syncCodex(binPath, home, version, opts) {
+  const codexRoot = path.join(home, '.codex');
+  const hasDir = fs.existsSync(codexRoot);
+  if (!binPath && !hasDir) return { harness: 'OpenAI Codex', detected: false, action: 'skipped (not installed)' };
+  if (opts.dryRun) {
+    return { harness: 'OpenAI Codex', detected: true, binary: binPath || codexRoot, action: `would update to v${version} + wire chrome-devtools MCP` };
+  }
+
+  const actions = [];
+  if (binPath) {
+    runCliSafe(binPath, ['plugin', 'marketplace', 'add', REPO_SLUG], opts.env);
+    runCliSafe(binPath, ['plugin', 'add', 'hipster@hipster'], opts.env);
+  }
+
+  const cacheParent = path.join(codexRoot, 'plugins', 'cache', 'hipster', 'hipster');
+  if (fs.existsSync(codexRoot)) {
+    const targetCacheDir = path.join(cacheParent, version);
+    copyTreeFiltered(ROOT, targetCacheDir);
+    if (fs.existsSync(cacheParent)) {
+      for (const sub of fs.readdirSync(cacheParent)) {
+        const subPath = path.join(cacheParent, sub);
+        if (sub !== version && fs.statSync(subPath).isDirectory()) {
+          copyTreeFiltered(ROOT, subPath);
+        }
+      }
+    }
+    actions.push(`cache synced -> v${version}`);
+
+    const configToml = path.join(codexRoot, 'config.toml');
+    if (opts.hasNpx && fs.existsSync(configToml)) {
+      try {
+        const toml = fs.readFileSync(configToml, 'utf8');
+        if (!toml.includes('chrome-devtools')) {
+          const mcpBlock = '\n[mcp_servers.chrome-devtools]\ncommand = "npx"\nargs = ["-y", "chrome-devtools-mcp@latest"]\n';
+          fs.writeFileSync(configToml, toml.trimEnd() + '\n' + mcpBlock);
+          actions.push('wired chrome-devtools MCP');
+        }
+      } catch {}
+    }
+  }
+
+  return { harness: 'OpenAI Codex', detected: true, binary: binPath || codexRoot, action: actions.join(' · ') || `updated to v${version}` };
+}
+
+function syncGrok(binPath, home, version, commitSha, opts) {
+  const grokRoot = path.join(home, '.grok');
+  const hasDir = fs.existsSync(grokRoot);
+  if (!binPath && !hasDir) return { harness: 'Grok CLI', detected: false, action: 'skipped (not installed)' };
+  if (opts.dryRun) {
+    return { harness: 'Grok CLI', detected: true, binary: binPath || grokRoot, action: `would update to v${version} + Headless CDP glass.js` };
+  }
+
+  const actions = [];
+  if (binPath) {
+    runCliSafe(binPath, ['plugin', 'install', REPO_SLUG, '--trust'], opts.env);
+  }
+
+  const installedDir = path.join(grokRoot, 'installed-plugins');
+  if (fs.existsSync(installedDir)) {
+    const entries = fs.readdirSync(installedDir).filter((e) => e.startsWith('hipster'));
+    const targetFolder = entries[0] || 'hipster-local';
+    const targetPath = path.join(installedDir, targetFolder);
+    copyTreeFiltered(ROOT, targetPath);
+    actions.push(`synced ${targetFolder} -> v${version}`);
+  }
+
+  return { harness: 'Grok CLI', detected: true, binary: binPath || grokRoot, action: actions.join(' · ') || `updated to v${version}` };
+}
+
+function syncAntigravity(binPath, home, version, opts) {
+  const agyPluginsRoot = path.join(home, '.gemini', 'config', 'plugins');
+  const agyPluginDir = path.join(agyPluginsRoot, 'hipster');
+  const hasDir = fs.existsSync(agyPluginsRoot);
+  if (!binPath && !hasDir) return { harness: 'Antigravity CLI', detected: false, action: 'skipped (not installed)' };
+  if (opts.dryRun) {
+    return { harness: 'Antigravity CLI', detected: true, binary: binPath || agyPluginDir, action: `would update to v${version} + verify chrome-devtools-plugin` };
+  }
+
+  const actions = [];
+  if (binPath) {
+    runCliSafe(binPath, ['plugin', 'install', REPO_URL], opts.env);
+  }
+  if (hasDir || fs.existsSync(agyPluginDir)) {
+    copyTreeFiltered(ROOT, agyPluginDir);
+    actions.push(`synced ~/.gemini/config/plugins/hipster -> v${version}`);
+  }
+  if (opts.hasNpx && fs.existsSync(path.join(home, '.gemini', 'config'))) {
+    const mcpCfgPath = path.join(home, '.gemini', 'config', 'mcp_config.json');
+    if (ensureJsonMcpServer(mcpCfgPath, 'chrome-devtools', { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] })) {
+      actions.push('registered chrome-devtools in mcp_config.json');
+    }
+  }
+  return { harness: 'Antigravity CLI', detected: true, binary: binPath || agyPluginDir, action: actions.join(' · ') };
+}
+
+function syncGeminiCli(binPath, home, version, opts) {
+  const geminiExtRoot = path.join(home, '.gemini', 'extensions');
+  const hasDir = fs.existsSync(geminiExtRoot);
+  if (!binPath && !hasDir) return { harness: 'Gemini CLI', detected: false, action: 'skipped (not installed)' };
+  if (opts.dryRun) {
+    return { harness: 'Gemini CLI', detected: true, binary: binPath || geminiExtRoot, action: `would update to v${version} + wire chrome-devtools MCP` };
+  }
+
+  const actions = [];
+  const extDir = path.join(geminiExtRoot, 'hipster');
+  if (fs.existsSync(path.join(home, '.gemini'))) {
+    copyTreeFiltered(ROOT, extDir);
+    actions.push(`synced ~/.gemini/extensions/hipster -> v${version}`);
+    if (opts.hasNpx) {
+      const settingsPath = path.join(home, '.gemini', 'settings.json');
+      if (ensureJsonMcpServer(settingsPath, 'chrome-devtools', { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] })) {
+        actions.push('registered chrome-devtools in settings.json');
+      }
+    }
+  }
+  return { harness: 'Gemini CLI', detected: true, binary: binPath || extDir, action: actions.join(' · ') };
+}
+
+function syncCopilotCli(binPath, version, opts) {
+  if (!binPath) return { harness: 'GitHub Copilot CLI', detected: false, action: 'skipped (not installed)' };
+  if (opts.dryRun) {
+    return { harness: 'GitHub Copilot CLI', detected: true, binary: binPath, action: `would update to v${version}` };
+  }
+  runCliSafe(binPath, ['plugin', 'marketplace', 'add', REPO_SLUG], opts.env);
+  const up = runCliSafe(binPath, ['plugin', 'update', 'hipster@hipster'], opts.env);
+  if (!up.ok) runCliSafe(binPath, ['plugin', 'install', 'hipster@hipster'], opts.env);
+  return { harness: 'GitHub Copilot CLI', detected: true, binary: binPath, action: `CLI updated -> v${version}` };
+}
+
+function syncPiAndOpenCode(bins, home, version, opts) {
+  const results = [];
+  const piBin = bins.pi || bins.omp;
+  const piDir = path.join(home, '.pi', 'agent', 'extensions');
+  if (piBin || fs.existsSync(piDir)) {
+    if (opts.dryRun) {
+      results.push({ harness: 'Pi / Oh My Pi', detected: true, binary: piBin || piDir, action: `would sync pi-extension -> v${version}` });
+    } else {
+      if (piBin) runCliSafe(piBin, ['install', ROOT], opts.env);
+      results.push({ harness: 'Pi / Oh My Pi', detected: true, binary: piBin || piDir, action: `synced pi-extension -> v${version}` });
+    }
+  } else {
+    results.push({ harness: 'Pi / Oh My Pi', detected: false, action: 'skipped (not installed)' });
+  }
+
+  const ocBin = bins.opencode || bins.kilo;
+  const ocDir = path.join(home, '.config', 'opencode', 'plugins');
+  if (ocBin || fs.existsSync(path.join(home, '.config', 'opencode'))) {
+    if (opts.dryRun) {
+      results.push({ harness: 'OpenCode / Kilo', detected: true, binary: ocBin || ocDir, action: `would sync hipster.mjs -> v${version}` });
+    } else {
+      fs.mkdirSync(ocDir, { recursive: true });
+      fs.copyFileSync(path.join(ROOT, '.opencode', 'plugins', 'hipster.mjs'), path.join(ocDir, 'hipster.mjs'));
+      results.push({ harness: 'OpenCode / Kilo', detected: true, binary: ocBin || ocDir, action: `synced hipster.mjs -> v${version}` });
+    }
+  } else {
+    results.push({ harness: 'OpenCode / Kilo', detected: false, action: 'skipped (not installed)' });
+  }
+
+  return results;
+}
+
+function provisionEnvironmentTooling(options = {}) {
+  const env = options.env || process.env;
+  const dryRun = Boolean(options.dryRun);
+  const installBrowser = Boolean(options.installBrowser);
+  const npxBin = findBinaryOnPath('npx', env);
+
+  let tooling = detectGlassTooling(env);
+
+  // If no Chromium browser was found and the user requested --install-browser (or npx is available during non-dry-run),
+  // attempt to install a portable Chromium browser or pre-warm chrome-devtools-mcp.
+  const provisioningNotes = [];
+  if (!tooling.browser.headlessCdp && installBrowser && !dryRun && npxBin) {
+    const res = runCliSafe(npxBin, ['-y', '@puppeteer/browsers', 'install', 'chrome@stable'], env, 120000);
+    if (res.ok) {
+      provisioningNotes.push('Installed Chrome via @puppeteer/browsers');
+      tooling = detectGlassTooling(env);
+    }
+  }
+
+  if (!dryRun) {
+    writeEnvironmentManifest(env);
+  }
+
+  const capabilities = [
+    {
+      surface: 'Browser · Inline <script> Gate',
+      detected: true,
+      detail: 'Node built-in vm.Script compiler (active in PreToolUse guard & /hipster verify)',
+    },
+    {
+      surface: 'Browser · Headless Chrome CDP',
+      detected: tooling.browser.headlessCdp,
+      detail: tooling.browser.headlessCdp
+        ? `${tooling.browser.chromeBinary} (--headless=new live DOM & console.error verifier ready)`
+        : 'not found (install Google Chrome/Chromium or run: node scripts/install-all.js --install-browser)',
+    },
+    {
+      surface: 'Browser · Chrome DevTools MCP',
+      detected: tooling.browser.chromeDevtoolsMcp,
+      detail: tooling.browser.chromeDevtoolsMcp
+        ? 'chrome-devtools-mcp wired via .mcp.json & harness configs'
+        : 'npx not found on PATH (install Node.js/npm to enable chrome-devtools-mcp)',
+    },
+    {
+      surface: 'Mobile  · Responsive & Touch CDP',
+      detected: tooling.mobile.mobileWebCdp,
+      detail: tooling.mobile.mobileWebCdp
+        ? `Ready (${tooling.mobile.viewports.join(', ')})`
+        : 'requires Chrome/Chromium binary',
+    },
+    {
+      surface: 'Mobile  · Native iOS / Android',
+      detected: Boolean(tooling.mobile.iosSimctl || tooling.mobile.androidAdb),
+      detail: [
+        tooling.mobile.iosSimctl ? 'iOS Simulator (xcrun simctl ready)' : (process.platform === 'darwin' ? 'iOS simctl not detected (install Xcode)' : null),
+        tooling.mobile.androidAdb ? 'Android (adb ready)' : 'Android adb not on PATH (optional)',
+      ].filter(Boolean).join(' · '),
+    },
+    {
+      surface: 'Desktop · Electron & Native OS',
+      detected: Boolean(tooling.desktop.electronCdp),
+      detail: [
+        'Loopback Electron/CEF CDP (127.0.0.1:<port>/json/list)',
+        tooling.desktop.macosAccessibility ? 'macOS System Events AX + screencapture' : null,
+        tooling.desktop.linuxX11 ? 'Linux X11 (xdotool)' : null,
+        tooling.desktop.windowsUia ? 'Windows UIAutomation' : null,
+      ].filter(Boolean).join(' · '),
+    },
+  ];
+
+  return {
+    tooling,
+    capabilities,
+    provisioningNotes,
+  };
+}
+
+function syncAllHarnesses(options = {}) {
+  const env = options.env || process.env;
+  const dryRun = Boolean(options.dryRun);
+  const installBrowser = Boolean(options.installBrowser);
+  const home = getHomeDir(env);
+  const version = readCurrentVersion();
+  const commitSha = getLatestCommitSha();
+
+  const bins = {
+    claude: findBinaryOnPath('claude', env),
+    codex: findBinaryOnPath('codex', env),
+    copilot: findBinaryOnPath('copilot', env),
+    grok: findBinaryOnPath('grok', env),
+    agy: findBinaryOnPath('agy', env),
+    gemini: findBinaryOnPath('gemini', env),
+    pi: findBinaryOnPath('pi', env),
+    omp: findBinaryOnPath('omp', env),
+    opencode: findBinaryOnPath('opencode', env),
+    kilo: findBinaryOnPath('kilo', env),
+    npx: findBinaryOnPath('npx', env),
+  };
+
+  const opts = { env, dryRun, hasNpx: Boolean(bins.npx) };
+  const results = [
+    syncClaudeCode(bins.claude, home, version, commitSha, opts),
+    syncCodex(bins.codex, home, version, opts),
+    syncGrok(bins.grok, home, version, commitSha, opts),
+    syncAntigravity(bins.agy, home, version, opts),
+    syncGeminiCli(bins.gemini, home, version, opts),
+    syncCopilotCli(bins.copilot, version, opts),
+    ...syncPiAndOpenCode(bins, home, version, opts),
+  ];
+
+  const envProvision = provisionEnvironmentTooling({ env, dryRun, installBrowser });
+
+  return {
+    version,
+    platform: `${process.platform} (${os.arch()})`,
+    dryRun,
+    results,
+    tooling: envProvision.tooling,
+    capabilities: envProvision.capabilities,
+  };
+}
+
+function formatSyncReport(report) {
+  const lines = [
+    `Hipster (Slick Sammy) Multi-Harness Installer & Updater (v${report.version} · ${report.platform}${report.dryRun ? ' · DRY RUN' : ''})`,
+    '─'.repeat(86),
+  ];
+  for (const r of report.results) {
+    const icon = r.detected ? '✓' : '○';
+    const name = r.harness.padEnd(20, ' ');
+    lines.push(`  ${icon} ${name} : ${r.action}`);
+  }
+  lines.push('─'.repeat(86));
+  const updatedCount = report.results.filter((r) => r.detected).length;
+  lines.push(`  Harnesses updated : ${updatedCount} / ${report.results.length} compatible agent harnesses detected`);
+
+  if (Array.isArray(report.capabilities) && report.capabilities.length > 0) {
+    lines.push('');
+    lines.push('Live-Glass Validation Toolchain (Browser · Mobile · Desktop)');
+    lines.push('─'.repeat(86));
+    for (const cap of report.capabilities) {
+      const icon = cap.detected ? '✓' : '○';
+      const label = cap.surface.padEnd(32, ' ');
+      lines.push(`  ${icon} ${label} : ${cap.detail}`);
+    }
+    lines.push('─'.repeat(86));
+  }
+  return lines.join('\n');
+}
+
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  const dryRun = args.includes('--dry-run');
+  const installBrowser = args.includes('--install-browser');
+  const asJson = args.includes('--json');
+
+  const report = syncAllHarnesses({ dryRun, installBrowser });
+  if (asJson) {
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  } else {
+    process.stdout.write(formatSyncReport(report) + '\n');
+  }
+}
+
+module.exports = {
+  findBinaryOnPath,
+  provisionEnvironmentTooling,
+  syncAllHarnesses,
+  formatSyncReport,
+};
