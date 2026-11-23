@@ -408,13 +408,13 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
   ).hookSpecificOutput.additionalContext;
   assert.match(leaderCtx, /Crew Peers \[active\] EdgeLord\(Ronnie\): 0 open breach/);
 
-  // 4. Grok TOML multi-line array merger & duplicate key cleanup
+  // 4. Grok TOML multi-line array merger, duplicate key cleanup & orphaned residue recovery
   const multilineToml = [
     '[ui]',
     'yolo = false',
     '',
     '[plugins]',
-    'enabled = [',
+    'enabled = ["propellerhead", "edgelord"]',
     '    "neckbeard",',
     '    "propellerhead",',
     ']',
@@ -423,7 +423,8 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
   ].join('\n');
   const mergedToml = mergeGrokEnabledPluginsToml(multilineToml, 'hipster');
   assert.strictEqual((mergedToml.match(/^enabled\s*=/gm) || []).length, 1);
-  assert.ok(mergedToml.includes('"neckbeard"') && mergedToml.includes('"propellerhead"') && mergedToml.includes('"rainmaker"') && mergedToml.includes('"hipster"'));
+  assert.ok(!mergedToml.includes('\n]'));
+  assert.ok(mergedToml.includes('"neckbeard"') && mergedToml.includes('"propellerhead"') && mergedToml.includes('"rainmaker"') && mergedToml.includes('"edgelord"') && mergedToml.includes('"hipster"'));
 
   // 5. Full coexistence writes across Claude, Codex, and Grok in an isolated fake home
   const coHome = tmpState();
