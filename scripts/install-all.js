@@ -157,26 +157,31 @@ function mergeGrokEnabledPluginsToml(tomlContent, pluginId) {
 
   const lines = text.split('\n');
   const collected = new Set();
+  const isOrphanArrayLine = (trimmed) =>
+    /^["'][^"']+["'],?$/.test(trimmed) || trimmed === ']';
 
-  // First pass: collect plugin IDs from any single-line or multi-line enabled = [...] inside [plugins]
+  // First pass: collect plugin IDs from any single-line, multi-line, or orphaned enabled = [...] lines inside [plugins]
   let scanInPlugins = false;
   let inEnabledArray = false;
+  let sawEnabledInPlugins = false;
   for (const line of lines) {
     const trimmed = line.trim();
     if (!inEnabledArray && /^\[.+\]$/.test(trimmed)) {
       scanInPlugins = trimmed === '[plugins]';
+      sawEnabledInPlugins = false;
       continue;
     }
     if (scanInPlugins && !inEnabledArray && /^enabled\s*=\s*\[/.test(trimmed)) {
       inEnabledArray = true;
+      sawEnabledInPlugins = true;
     }
-    if (inEnabledArray) {
+    if (inEnabledArray || (scanInPlugins && sawEnabledInPlugins && isOrphanArrayLine(trimmed))) {
       const matches = trimmed.match(/"([^"]+)"|'([^']+)'/g) || [];
       for (const m of matches) {
         const clean = m.slice(1, -1).trim();
         if (clean) collected.add(clean);
       }
-      if (trimmed.includes(']')) {
+      if (inEnabledArray && trimmed.includes(']')) {
         inEnabledArray = false;
       }
     }
@@ -184,10 +189,11 @@ function mergeGrokEnabledPluginsToml(tomlContent, pluginId) {
   collected.add(pluginId);
   const formattedArray = `enabled = [${[...collected].map((p) => `"${p}"`).join(', ')}]`;
 
-  // Second pass: collapse all enabled = [...] blocks inside [plugins] into a single normalized line
+  // Second pass: collapse all enabled = [...] blocks (and any orphaned array lines) inside [plugins] into a single normalized line
   const out = [];
   let inPlugins = false;
   let skippingEnabled = false;
+  let sawEnabledOut = false;
   let insertedEnabledLine = false;
 
   for (const line of lines) {
@@ -204,10 +210,12 @@ function mergeGrokEnabledPluginsToml(tomlContent, pluginId) {
         insertedEnabledLine = true;
       }
       inPlugins = trimmed === '[plugins]';
+      sawEnabledOut = false;
       out.push(line);
       continue;
     }
     if (inPlugins && /^enabled\s*=\s*\[/.test(trimmed)) {
+      sawEnabledOut = true;
       if (!insertedEnabledLine) {
         out.push(formattedArray);
         insertedEnabledLine = true;
@@ -215,6 +223,9 @@ function mergeGrokEnabledPluginsToml(tomlContent, pluginId) {
       if (!trimmed.includes(']')) {
         skippingEnabled = true;
       }
+      continue;
+    }
+    if (inPlugins && sawEnabledOut && isOrphanArrayLine(trimmed)) {
       continue;
     }
     out.push(line);
