@@ -1,10 +1,12 @@
 'use strict';
 // SessionStart: load the Hipster ruleset for this session's level and active persona,
-// inject .hipster.json UX/DX design invariants & live-glass proofs, and include active
-// 5-Character Crew peer context (.rainmaker.json, .propellerhead.json, .neckbeard.json, .edgelord.json).
+// adapt for Singleton vs. 5-Character Crew Ensemble coexistence, inject .hipster.json
+// UX/DX design invariants & live-glass proofs, and include Crew Peers [active] only when
+// Hipster is Singleton or the elected Ensemble Leader.
 
 const { readInput, readLevel, writeLevel, defaultPersona, emitContext, rules } = require('./lib');
 const { readProjectConfig, formatProjectContext } = require('./glass');
+const { detectCrewEnsemble, formatEnsembleRules } = require('./ensemble');
 
 (async () => {
   const input = await readInput();
@@ -15,10 +17,11 @@ const { readProjectConfig, formatProjectContext } = require('./glass');
   const cwd = input.cwd || process.cwd();
   const cfg = readProjectConfig(cwd);
   const persona = (cfg && cfg.persona) || defaultPersona();
-  let text = rules(level, persona);
+  const ensembleInfo = detectCrewEnsemble('hipster', cwd, process.env);
+  let text = formatEnsembleRules(rules(level, persona), ensembleInfo);
 
   try {
-    const ctx = formatProjectContext(cwd);
+    const ctx = formatProjectContext(cwd, process.env, { includeCrew: ensembleInfo.isEnsembleLeader });
     if (ctx) text += '\n\n' + ctx;
   } catch { /* best-effort */ }
 

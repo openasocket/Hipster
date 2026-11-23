@@ -332,3 +332,125 @@ test('5-Character Crew interop, .rainmaker-inbox.jsonl proposals, Pi extension, 
   const scanRes = verifyFileOrDirScripts('', crewDir);
   assert.strictEqual(scanRes.valid, true);
 });
+
+test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-harness coexistence installer', () => {
+  const { detectCrewEnsemble, formatEnsembleRules } = require('../hooks/ensemble');
+  const { mergeGrokEnabledPluginsToml, syncAllHarnesses } = require('../scripts/install-all');
+
+  // 1. Singleton mode when isolated HOME has only hipster (or CREW_SOLO_PERSONA=hipster)
+  const soloHome = tmpState();
+  const soloRepo = tmpState();
+  const soloEnv = {
+    ...process.env,
+    HOME: soloHome,
+    USERPROFILE: soloHome,
+    CLAUDE_CONFIG_DIR: path.join(soloHome, '.claude'),
+    HIPSTER_STATE_DIR: tmpState(),
+    XDG_CONFIG_HOME: tmpState(),
+    CREW_SOLO_PERSONA: '',
+  };
+  const soloInfo = detectCrewEnsemble('hipster', soloRepo, soloEnv);
+  assert.strictEqual(soloInfo.isEnsemble, false);
+  assert.strictEqual(soloInfo.isEnsembleLeader, true);
+  assert.deepStrictEqual(soloInfo.installedPeers, ['hipster']);
+
+  // CREW_SOLO_PERSONA=hipster forces singleton even when peers exist
+  const forcedSoloRepo = tmpState();
+  fs.writeFileSync(path.join(forcedSoloRepo, '.rainmaker.json'), JSON.stringify({ shared: true, activeOutcome: 'Ship' }));
+  fs.writeFileSync(path.join(forcedSoloRepo, '.neckbeard.json'), JSON.stringify({ shared: true, load: '100 rps' }));
+  fs.writeFileSync(path.join(forcedSoloRepo, '.hipster.json'), JSON.stringify({ shared: true, persona: 'samuel' }));
+  const forcedSoloCtx = run(
+    'session-start.js',
+    { session_id: 'SOLO-1', source: 'startup', cwd: forcedSoloRepo },
+    { ...soloEnv, CREW_SOLO_PERSONA: 'hipster' }
+  ).hookSpecificOutput.additionalContext;
+  assert.match(forcedSoloCtx, /End every reply with the user flow verified, the friction removed, and the glass\/CLI proof\./);
+  assert.match(forcedSoloCtx, /Crew Peers \[active\]/);
+
+  // 2. Ensemble mode when 2+ peers exist and RainMaker/NeckBeard precedes Hipster in pipeline order
+  const ensInfo = detectCrewEnsemble('hipster', forcedSoloRepo, soloEnv);
+  assert.strictEqual(ensInfo.isEnsemble, true);
+  assert.strictEqual(ensInfo.isEnsembleLeader, false);
+  assert.strictEqual(ensInfo.leaderId, 'rainmaker');
+  assert.deepStrictEqual(ensInfo.installedPeers, ['rainmaker', 'neckbeard', 'hipster']);
+
+  const ensSessionCtx = run(
+    'session-start.js',
+    { session_id: 'ENS-1', source: 'startup', cwd: forcedSoloRepo },
+    soloEnv
+  ).hookSpecificOutput.additionalContext;
+  assert.match(
+    ensSessionCtx,
+    /When acting as the lead specialist for this domain \(or when invoked directly via its slash command \/ subagent\), end your reply with the user flow verified/
+  );
+  assert.ok(!ensSessionCtx.includes('Crew Peers [active]'), 'non-leader must not emit duplicate Crew Peers [active] line');
+
+  const ensSubCtx = run(
+    'subagent-start.js',
+    { session_id: 'ENS-1', cwd: forcedSoloRepo },
+    soloEnv
+  ).hookSpecificOutput.additionalContext;
+  assert.match(ensSubCtx, /When acting as the lead specialist for this domain/);
+
+  // 3. When Hipster is first in pipeline order in an Ensemble (hipster + edgelord), Hipster IS leader
+  const leaderRepo = tmpState();
+  fs.writeFileSync(path.join(leaderRepo, '.hipster.json'), JSON.stringify({ shared: true, persona: 'samuel' }));
+  fs.writeFileSync(path.join(leaderRepo, '.edgelord.json'), JSON.stringify({ shared: true, openBreaches: 0 }));
+  const leaderInfo = detectCrewEnsemble('hipster', leaderRepo, soloEnv);
+  assert.strictEqual(leaderInfo.isEnsemble, true);
+  assert.strictEqual(leaderInfo.isEnsembleLeader, true);
+  const leaderHeader = formatEnsembleRules('End every reply with X.', leaderInfo);
+  assert.match(leaderHeader, /\[5-Character Crew Ensemble Active: hipster -> edgelord\]/);
+  const leaderCtx = run(
+    'session-start.js',
+    { session_id: 'ENS-LEAD', source: 'startup', cwd: leaderRepo },
+    soloEnv
+  ).hookSpecificOutput.additionalContext;
+  assert.match(leaderCtx, /Crew Peers \[active\] EdgeLord\(Ronnie\): 0 open breach/);
+
+  // 4. Grok TOML multi-line array merger & duplicate key cleanup
+  const multilineToml = [
+    '[ui]',
+    'yolo = false',
+    '',
+    '[plugins]',
+    'enabled = [',
+    '    "neckbeard",',
+    '    "propellerhead",',
+    ']',
+    'enabled = ["rainmaker"]',
+    '',
+  ].join('\n');
+  const mergedToml = mergeGrokEnabledPluginsToml(multilineToml, 'hipster');
+  assert.strictEqual((mergedToml.match(/^enabled\s*=/gm) || []).length, 1);
+  assert.ok(mergedToml.includes('"neckbeard"') && mergedToml.includes('"propellerhead"') && mergedToml.includes('"rainmaker"') && mergedToml.includes('"hipster"'));
+
+  // 5. Full coexistence writes across Claude, Codex, and Grok in an isolated fake home
+  const coHome = tmpState();
+  fs.mkdirSync(path.join(coHome, '.claude', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(coHome, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'neckbeard@neckbeard': true } }));
+  fs.writeFileSync(path.join(coHome, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: {} }));
+  fs.mkdirSync(path.join(coHome, '.codex'), { recursive: true });
+  fs.writeFileSync(path.join(coHome, '.codex', 'config.toml'), '[plugins."neckbeard@neckbeard"]\nenabled = true\n');
+  fs.mkdirSync(path.join(coHome, '.grok', 'installed-plugins'), { recursive: true });
+  fs.writeFileSync(path.join(coHome, '.grok', 'config.toml'), multilineToml);
+
+  syncAllHarnesses({
+    dryRun: false,
+    env: { HOME: coHome, USERPROFILE: coHome, PATH: '', XDG_CONFIG_HOME: tmpState() },
+  });
+
+  const knownMp = JSON.parse(fs.readFileSync(path.join(coHome, '.claude', 'plugins', 'known_marketplaces.json'), 'utf8'));
+  assert.strictEqual(knownMp.hipster.source.repo, 'openasocket/Hipster');
+  const claudeSettings = JSON.parse(fs.readFileSync(path.join(coHome, '.claude', 'settings.json'), 'utf8'));
+  assert.strictEqual(claudeSettings.enabledPlugins['hipster@hipster'], true);
+  assert.strictEqual(claudeSettings.extraKnownMarketplaces.hipster.source.repo, 'openasocket/Hipster');
+  const codexToml = fs.readFileSync(path.join(coHome, '.codex', 'config.toml'), 'utf8');
+  assert.ok(codexToml.includes('[marketplaces.hipster]'));
+  assert.ok(codexToml.includes('[plugins."hipster@hipster"]'));
+  const grokToml = fs.readFileSync(path.join(coHome, '.grok', 'config.toml'), 'utf8');
+  assert.strictEqual((grokToml.match(/^enabled\s*=/gm) || []).length, 1);
+  assert.ok(grokToml.includes('"hipster"') && grokToml.includes('"neckbeard"'));
+  const grokReg = JSON.parse(fs.readFileSync(path.join(coHome, '.grok', 'installed-plugins', 'registry.json'), 'utf8'));
+  assert.ok(grokReg.repos['hipster-local'] && grokReg.repos['hipster-local'].plugins.hipster);
+});

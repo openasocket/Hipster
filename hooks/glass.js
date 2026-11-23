@@ -849,7 +849,7 @@ function appendCrewInboxProposal(root = process.cwd(), proposal = {}) {
   return record;
 }
 
-function formatProjectContext(root = process.cwd(), env = process.env) {
+function formatProjectContext(root = process.cwd(), env = process.env, options = {}) {
   const cfg = readProjectConfig(root, env);
   const lines = [];
   if (cfg) {
@@ -867,8 +867,10 @@ function formatProjectContext(root = process.cwd(), env = process.env) {
     lines.push('Hipster Store: uninitialized (use /hipster verify, /hipster persona samuel|samantha, or /hipster flow <text> to save .hipster.json)');
   }
   lines.push(formatToolingSummaryLine(env));
-  const crew = formatCrewContext(root);
-  if (crew) lines.push(crew);
+  if (options.includeCrew !== false) {
+    const crew = formatCrewContext(root);
+    if (crew) lines.push(crew);
+  }
   return lines.join('\n').slice(0, CONTEXT_BUDGET);
 }
 

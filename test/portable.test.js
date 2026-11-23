@@ -70,6 +70,7 @@ test('repository layout matches SPEC.md target structure', () => {
     'skills/hipster-verify/SKILL.md',
     'skills/hipster-gain/SKILL.md',
     'hooks/claude-hooks.json',
+    'hooks/ensemble.js',
     'hooks/lib.js',
     'hooks/glass.js',
     'hooks/guard.js',

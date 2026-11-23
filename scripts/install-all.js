@@ -20,6 +20,7 @@ const { detectGlassTooling, writeEnvironmentManifest } = require('../hooks/glass
 const ROOT = path.resolve(__dirname, '..');
 const REPO_SLUG = 'openasocket/Hipster';
 const REPO_URL = 'https://github.com/openasocket/Hipster';
+const REPO_GIT_URL = 'https://github.com/openasocket/Hipster.git';
 
 const SYNC_ITEMS = [
   'AGENTS.md',
@@ -148,6 +149,82 @@ function ensureJsonMcpServer(jsonFilePath, serverName, serverSpec) {
   return false;
 }
 
+function mergeGrokEnabledPluginsToml(tomlContent, pluginId) {
+  const text = String(tomlContent || '');
+  if (!/^\[plugins\]\s*$/m.test(text)) {
+    return text.trimEnd() + `\n\n[plugins]\nenabled = ["${pluginId}"]\n`;
+  }
+
+  const lines = text.split('\n');
+  const collected = new Set();
+
+  // First pass: collect plugin IDs from any single-line or multi-line enabled = [...] inside [plugins]
+  let scanInPlugins = false;
+  let inEnabledArray = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!inEnabledArray && /^\[.+\]$/.test(trimmed)) {
+      scanInPlugins = trimmed === '[plugins]';
+      continue;
+    }
+    if (scanInPlugins && !inEnabledArray && /^enabled\s*=\s*\[/.test(trimmed)) {
+      inEnabledArray = true;
+    }
+    if (inEnabledArray) {
+      const matches = trimmed.match(/"([^"]+)"|'([^']+)'/g) || [];
+      for (const m of matches) {
+        const clean = m.slice(1, -1).trim();
+        if (clean) collected.add(clean);
+      }
+      if (trimmed.includes(']')) {
+        inEnabledArray = false;
+      }
+    }
+  }
+  collected.add(pluginId);
+  const formattedArray = `enabled = [${[...collected].map((p) => `"${p}"`).join(', ')}]`;
+
+  // Second pass: collapse all enabled = [...] blocks inside [plugins] into a single normalized line
+  const out = [];
+  let inPlugins = false;
+  let skippingEnabled = false;
+  let insertedEnabledLine = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (skippingEnabled) {
+      if (trimmed.includes(']')) {
+        skippingEnabled = false;
+      }
+      continue;
+    }
+    if (/^\[.+\]$/.test(trimmed)) {
+      if (inPlugins && !insertedEnabledLine) {
+        out.push(formattedArray);
+        insertedEnabledLine = true;
+      }
+      inPlugins = trimmed === '[plugins]';
+      out.push(line);
+      continue;
+    }
+    if (inPlugins && /^enabled\s*=\s*\[/.test(trimmed)) {
+      if (!insertedEnabledLine) {
+        out.push(formattedArray);
+        insertedEnabledLine = true;
+      }
+      if (!trimmed.includes(']')) {
+        skippingEnabled = true;
+      }
+      continue;
+    }
+    out.push(line);
+  }
+  if (inPlugins && !insertedEnabledLine) {
+    out.push(formattedArray);
+  }
+  return out.join('\n');
+}
+
 function syncClaudeCode(binPath, home, version, commitSha, opts) {
   const claudeRoot = opts.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
   const pluginsRoot = path.join(claudeRoot, 'plugins');
@@ -169,6 +246,7 @@ function syncClaudeCode(binPath, home, version, commitSha, opts) {
   }
 
   if (fs.existsSync(pluginsRoot)) {
+    const nowIso = new Date().toISOString();
     const mpDir = path.join(pluginsRoot, 'marketplaces', 'hipster');
     copyTreeFiltered(ROOT, mpDir);
 
@@ -184,12 +262,22 @@ function syncClaudeCode(binPath, home, version, commitSha, opts) {
       }
     }
 
+    const knownMpFile = path.join(pluginsRoot, 'known_marketplaces.json');
+    try {
+      const known = fs.existsSync(knownMpFile) ? JSON.parse(fs.readFileSync(knownMpFile, 'utf8')) : {};
+      known.hipster = {
+        source: { source: 'github', repo: REPO_SLUG },
+        installLocation: mpDir,
+        lastUpdated: nowIso,
+      };
+      fs.writeFileSync(knownMpFile, JSON.stringify(known, null, 2) + '\n', 'utf8');
+    } catch {}
+
     const installedFile = path.join(pluginsRoot, 'installed_plugins.json');
     if (fs.existsSync(installedFile)) {
       try {
         const data = JSON.parse(fs.readFileSync(installedFile, 'utf8'));
         data.plugins = data.plugins || {};
-        const nowIso = new Date().toISOString();
         const prevEntry = Array.isArray(data.plugins['hipster@hipster']) && data.plugins['hipster@hipster'][0];
         data.plugins['hipster@hipster'] = [
           {
@@ -211,6 +299,10 @@ function syncClaudeCode(binPath, home, version, commitSha, opts) {
         const s = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
         s.enabledPlugins = s.enabledPlugins || {};
         s.enabledPlugins['hipster@hipster'] = true;
+        s.extraKnownMarketplaces = s.extraKnownMarketplaces || {};
+        s.extraKnownMarketplaces.hipster = {
+          source: { source: 'github', repo: REPO_SLUG },
+        };
         fs.writeFileSync(settingsFile, JSON.stringify(s, null, 2) + '\n');
       } catch {}
     }
@@ -249,13 +341,29 @@ function syncCodex(binPath, home, version, opts) {
     actions.push(`cache synced -> v${version}`);
 
     const configToml = path.join(codexRoot, 'config.toml');
-    if (opts.hasNpx && fs.existsSync(configToml)) {
+    if (fs.existsSync(configToml)) {
       try {
-        const toml = fs.readFileSync(configToml, 'utf8');
-        if (!toml.includes('chrome-devtools')) {
-          const mcpBlock = '\n[mcp_servers.chrome-devtools]\ncommand = "npx"\nargs = ["-y", "chrome-devtools-mcp@latest"]\n';
-          fs.writeFileSync(configToml, toml.trimEnd() + '\n' + mcpBlock);
+        let toml = fs.readFileSync(configToml, 'utf8');
+        let changed = false;
+        if (opts.hasNpx && !toml.includes('[mcp_servers.chrome-devtools]')) {
+          toml = toml.trimEnd() + '\n\n[mcp_servers.chrome-devtools]\ncommand = "npx"\nargs = ["-y", "chrome-devtools-mcp@latest"]\n';
           actions.push('wired chrome-devtools MCP');
+          changed = true;
+        }
+        if (!toml.includes('[marketplaces.hipster]')) {
+          toml = toml.trimEnd() + `\n\n[marketplaces.hipster]\nsource_type = "git"\nsource = "${REPO_GIT_URL}"\n`;
+          changed = true;
+        }
+        if (!toml.includes('[plugins."hipster@hipster"]')) {
+          toml = toml.trimEnd() + '\n\n[plugins."hipster@hipster"]\nenabled = true\n';
+          changed = true;
+        } else if (/(\[plugins\."hipster@hipster"\]\s*\n\s*enabled\s*=\s*)false/i.test(toml)) {
+          toml = toml.replace(/(\[plugins\."hipster@hipster"\]\s*\n\s*enabled\s*=\s*)false/gi, '$1true');
+          changed = true;
+        }
+        if (changed) {
+          fs.writeFileSync(configToml, toml.trimEnd() + '\n', 'utf8');
+          actions.push('registered in config.toml');
         }
       } catch {}
     }
@@ -277,13 +385,45 @@ function syncGrok(binPath, home, version, commitSha, opts) {
     runCliSafe(binPath, ['plugin', 'install', REPO_SLUG, '--trust'], opts.env);
   }
 
+  const nowIso = new Date().toISOString();
   const installedDir = path.join(grokRoot, 'installed-plugins');
   if (fs.existsSync(installedDir)) {
     const entries = fs.readdirSync(installedDir).filter((e) => e.startsWith('hipster'));
     const targetFolder = entries[0] || 'hipster-local';
     const targetPath = path.join(installedDir, targetFolder);
     copyTreeFiltered(ROOT, targetPath);
+
+    const regFile = path.join(installedDir, 'registry.json');
+    try {
+      const reg = fs.existsSync(regFile) ? JSON.parse(fs.readFileSync(regFile, 'utf8')) : { version: 1, repos: {} };
+      reg.repos = reg.repos || {};
+      const existing = reg.repos[targetFolder];
+      reg.repos[targetFolder] = {
+        kind: {
+          type: 'Git',
+          url: REPO_URL,
+          commit: commitSha || (existing && existing.kind && existing.kind.commit) || 'HEAD',
+        },
+        installed_at: (existing && existing.installed_at) || nowIso,
+        updated_at: nowIso,
+        path: targetPath,
+        plugins: { hipster: {} },
+      };
+      fs.writeFileSync(regFile, JSON.stringify(reg, null, 2) + '\n', 'utf8');
+    } catch {}
     actions.push(`synced ${targetFolder} -> v${version}`);
+  }
+
+  const cfgFile = path.join(grokRoot, 'config.toml');
+  if (fs.existsSync(cfgFile)) {
+    try {
+      const raw = fs.readFileSync(cfgFile, 'utf8');
+      const normalized = mergeGrokEnabledPluginsToml(raw, 'hipster');
+      if (normalized !== raw) {
+        fs.writeFileSync(cfgFile, normalized, 'utf8');
+        actions.push('merged into config.toml');
+      }
+    } catch {}
   }
 
   return { harness: 'Grok CLI', detected: true, binary: binPath || grokRoot, action: actions.join(' · ') || `updated to v${version}` };
@@ -547,6 +687,7 @@ if (require.main === module) {
 
 module.exports = {
   findBinaryOnPath,
+  mergeGrokEnabledPluginsToml,
   provisionEnvironmentTooling,
   syncAllHarnesses,
   formatSyncReport,
