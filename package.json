@@ -1,0 +1,18 @@
+{
+  "name": "hipster",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
+  "license": "AGPL-3.0-only",
+  "repository": "https://github.com/openasocket/Hipster",
+  "engines": { "node": ">=18" },
+  "pi": "./pi-extension/index.js",
+  "bin": {
+    "hipster-sync": "./scripts/install-all.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "sync": "node scripts/install-all.js",
+    "install:all": "node scripts/install-all.js"
+  }
+}
