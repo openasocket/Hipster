@@ -9,7 +9,7 @@
 <h1 align="center">Hipster — Slick Sammy (Samuel / Samantha)</h1>
 
 <p align="center">
-  <em>He adjusts his cuffed beanie once—or she arches one brow behind hexagonal frames—deletes four mandatory CLI flags, switches your UI across Gallery Daylight and Bauhaus AAA to check contrast, wires a 1-click inline drawer onto your truncated table, and compiles the actual DOM on the glass before signing off.</em>
+  <em>He adjusts his cuffed beanie once—or she arches one brow behind hexagonal frames—deletes four mandatory CLI flags, strips the neon AI-slop gradient off your hero, pairs real typography to match the domain across light and dark polarities, wires a 1-click inline drawer onto your truncated table, and compiles the actual DOM on the glass before signing off.</em>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
   <img src="https://img.shields.io/badge/live--glass-vm.Script%20%2B%20Desktop%2FMobile%20CDP%20Verified-C84B31?style=flat-square&labelColor=F4EFE6&color=C84B31" alt="vm.Script + Desktop/Mobile CDP Verified">
   <img src="https://img.shields.io/badge/DX-1--Command%20Zero--Config%20Ergonomics-B45309?style=flat-square&labelColor=F4EFE6&color=B45309" alt="1-Command Zero-Config Ergonomics">
   <a href="https://www.itsavibe.ai"><img src="https://img.shields.io/badge/provenance-VIBES%20Audit%20%26%20Local%20Telemetry-1D4ED8?style=flat-square&labelColor=F4EFE6&color=1D4ED8" alt="VIBES Audit & Local Telemetry"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-v0.1.0%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.1.0 AGPL-3.0-only"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-v0.2.0%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.0 AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 <p align="center">
   <strong>Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.</strong><br>
-  <sub>The Human Experience (UX/DX), Multi-Theme Design Taste, Visual Polish &amp; Live-Glass E2E Verification pillar of the <strong>5-Character Crew</strong> (<code>RainMaker</code> · <code>PropellerHead</code> · <code>NeckBeard</code> · <code>Hipster</code> · <code>EdgeLord</code>).</sub>
+  <sub>The Human Experience (UX/DX), Reference-Driven Art Direction, Anti-Slop Polish &amp; Live-Glass E2E Verification pillar of the <strong>5-Character Crew</strong> (<code>RainMaker</code> · <code>PropellerHead</code> · <code>NeckBeard</code> · <code>Hipster</code> · <code>EdgeLord</code>).</sub>
 </p>
 
 | **Slick Sammy — Samuel** (`/hipster persona samuel`) | **Slick Sammy — Samantha** (`/hipster persona samantha`) |
@@ -58,19 +58,19 @@ The full rules and gates live in [`skills/hipster/SKILL.md`](skills/hipster/SKIL
 
 ---
 
-## Multi-Theme Visual System & Adaptive Glass Verification
+## Invariant HID Science · Flexible Art Direction · Zero AI Slop
 
-Only basement-dwelling archetypes (`NeckBeard` and `EdgeLord`) lock users into a single dark-only terminal palette. As the **VP of Design & Human Experience**, Hipster champions **Multi-Theme Visual Systems** across every web app, generated HTML dashboard, documentation surface, and persona page—defaulting to warm editorial daylight while adapting seamlessly to `prefers-color-scheme: light`, `prefers-color-scheme: dark`, and user-selectable theme tokens:
+Hipster draws a hard line between **human ergonomics (invariant)** and **visual art direction (flexible, original, and domain-grounded)**:
 
-| Theme Token (`data-theme`) | Aesthetic & Surface Palette | Primary Ink & Accent Tokens | Where It Excels & How `/hipster-verify` Tests It |
-|---|---|---|---|
-| **1. `Gallery Daylight`** *(Default — Warm Editorial Light)* | Warm alabaster paper (`#FAF6EE`) & stone card surfaces (`#F2ECE1`) with crisp ink rules (`1px solid #D8CFC0`) | Espresso ink (`#1C1917`), Terracotta (`#C84B31`), Editorial Cobalt (`#1D4ED8`), Botanical Sage (`#1F7A53`) | High-comprehension daytime reading, executive reports, and zero-halation long-form data tables (`>= 8.5:1` body contrast). |
-| **2. `Studio Espresso`** *(Warm Vinyl Dark)* | Roasted walnut & vinyl charcoal (`#181412` / `#221D1A`)—never harsh `#000000` neon terminal black | Warm parchment (`#F5EFE6`), Vinyl Amber (`#D97706`), Mint Sage (`#34D399`), Sky Cobalt (`#60A5FA`) | Low-light evening sessions and OLED screens without eye strain or harsh phosphor bloom (`>= 9.2:1` contrast). |
-| **3. `Bauhaus AAA`** *(High-Contrast Accessibility Daylight / Ink)* | Pure architectural paper (`#FFFFFF`) with structural `2px solid #111111` grid borders and tabular typography | Pure black ink (`#111111`), Signal Ultramarine (`#0038A8`), Vermilion (`#D92B2B`), Deep Forest (`#115E3A`) | Strict WCAG AAA accessibility (`>= 12:1` contrast), sunlit mobile screens, and color-vision-deficiency clarity. |
-| **4. `Nordic Matcha`** *(Tactile Frosted Glass)* | Soft oat & celadon mist (`#F2F5F0` / `#E5ECE2`) with subtle translucent elevation | Deep forest slate (`#16241C`), Matcha (`#2E6F40`), Nordicfjord Blue (`#1E5E8A`), Warm Ochre (`#B45309`) | Calm, low-fatigue analytical dashboards and dense multi-pane inspection tools. |
+| Pillar | What Hipster Enforces | What Hipster Rejects |
+|---|---|---|
+| **1. No Preset Themes — References Without Thundering Herd** | Derives fresh, perceptually balanced semantic CSS tokens (`--bg-surface`, `--text-primary`, `--accent-primary`, `--border-subtle` / OKLCH contrast ramps) tailored to the brand and supporting adaptive light/dark polarity (`prefers-color-scheme`) or intentional domain polarity with WCAG AA/AAA contrast. | **Zero canned house themes** recycled across unrelated projects, dark-only tunnel vision, or **thundering-herd cloning** of whatever viral landing page or 3D hero is trending across inspiration galleries this week. |
+| **2. Surface-Aware Craft (Websites vs. Applications)** | **Websites / Editorial:** Unmistakable above-the-fold value proposition & single primary CTA in `< 5s`, varied section rhythm, intentional display + body + tabular-mono typography pairings, and HID-gated GPU micro-interactions.<br>**Applications / Dashboards:** Task velocity, active state visibility, dense scanability, 5 finished states, inline `▸`/`▾` drawers, and keyboard ergonomics. | Treating marketing websites like cramped SaaS dashboards, or sabotaging website LCP and user control with forced splash preloaders, scroll-hijacking, or autoplay audio. |
+| **3. Persistent User Taste Memory & Anti-Rut Guard** | Remembers your stylistic inclinations, hard avoids, and structural references across sessions in local-only `~/.config/hipster/taste-profile.json` (`/hipster taste`), and tracks `recentDirections` so greenfield proposals offer **taste-aligned options plus at least one fresh stretch direction**—automatically triggering rotation if motifs, typefaces, or polarities repeat into a rut. | Forgetting your design sensibilities on every project—or conversely overfitting to them until every site and app looks like the same recycled template. |
+| **4. Zero AI Slop Elimination Gate** | Runs a Quiet & Distill pass before sign-off and catches broken local images, missing `<title>`/`<h1>`, and placeholder copy during live-glass checks. | Boilerplate `#09090b` dark-zinc + neon-purple/emerald glow heroes, sparkle pill badges (`✨`), stacked identical 3-card icon grids, unmotivated glassmorphism/blobs, reflexive `Inter`-everywhere defaults, and filler copy (*"Elevate your workflow"*, `Lorem ipsum`). |
 
-- **Zero Hardcoded Single-Theme Colors:** [`/hipster-ux`](skills/hipster-ux/SKILL.md) flags hardcoded hex literals inside components that bypass semantic CSS custom properties (`--bg-surface`, `--text-primary`, `--accent-primary`, `--border-subtle`) or break legibility when toggling between `Gallery Daylight`, `Studio Espresso`, `Bauhaus AAA`, and `Nordic Matcha`.
-- **Adaptive `<picture>` & Media-Query Parity:** Every README badge (`assets/badge.png` + `assets/badge-dark.png`), verification seal (`assets/seal.png` + `assets/seal-dark.png`), and character logo (`assets/logo.png` + `assets/logo-dark.png`) ships with both `prefers-color-scheme: light` (Gallery Daylight) and `prefers-color-scheme: dark` (Studio Espresso) assets.
+- **Zero Hardcoded Single-Polarity Colors:** [`/hipster-ux`](skills/hipster-ux/SKILL.md) flags hardcoded hex literals inside components that bypass semantic CSS custom properties or collapse contrast when switching between light and dark OS preferences.
+- **Adaptive `<picture>` README Assets:** Hipster's own README badges (`assets/badge.png` + `assets/badge-dark.png`), verification seals (`assets/seal.png` + `assets/seal-dark.png`), and logos (`assets/logo.png` + `assets/logo-dark.png`) adapt automatically to `prefers-color-scheme: light` and `prefers-color-scheme: dark`—without imposing Hipster's personal palette as a preset theme on your projects.
 
 ---
 
@@ -93,9 +93,9 @@ Then it walks the **5-Rung Taste & Friction Elimination Ladder** in order:
 
 And enforces the **Three Gates of Hipster** from line one:
 
-- **Obvious:** Primary hierarchy, active selection state, and comparative context (e.g., workspace vs. baseline) are immediately legible at a glance with zero configuration ceremony.
-- **Polished:** Semantic HTML/CLI output, multi-theme tokens (`Gallery Daylight`, `Studio Espresso`, `Bauhaus AAA`, `Nordic Matcha`), keyboard navigation, contrast ratios, responsive layout, and all 5 data states (`empty`, `loading`, `partial`, `populated`, `error`) are complete.
-- **Live-Verified:** Every UI template, inline `<script>`, SVG generator, mobile viewport, desktop window, or CLI command has a deterministic runtime/compilation proof (`liveProofs` in `.hipster.json`), never just a string-matching unit test.
+- **Obvious:** Primary hierarchy, value proposition or active selection state, and comparative context (e.g., workspace vs. baseline) are immediately legible within 5 seconds with zero configuration ceremony.
+- **Polished:** Zero AI slop, intentional typography and adaptive semantic tokens (zero canned preset themes), keyboard navigation, WCAG contrast ratios, responsive layout, and all 5 data states (`empty`, `loading`, `partial`, `populated`, `error`) are complete.
+- **Live-Verified:** Every website page, UI template, inline `<script>`, SVG generator, mobile viewport, desktop window, or CLI command has a deterministic runtime/compilation proof (`liveProofs` in `.hipster.json`), never just a string-matching unit test.
 
 > [!IMPORTANT]
 > **Unit tests passing is not a user experience.** A dashboard template test that asserts `html.includes('Session Forensics')` will pass 100% even while the browser renders a dead screen due to an unescaped quote in an inline `<script>`. Hipster blocks broken client scripts at `PreToolUse` and verifies the rendered DOM and CLI output on the live surface.
@@ -104,11 +104,11 @@ And enforces the **Three Gates of Hipster** from line one:
 
 ## The 3 Branches of Hipster (`/hipster-ux` · `/hipster-dx` · `/hipster-verify`)
 
-### Branch 1 — UI/UX Visual Hierarchy, Multi-Theme Tokens, 5 States & Accessibility ([`/hipster-ux`](skills/hipster-ux/SKILL.md))
-- **5-Second Visual Hierarchy & Multi-Theme Parity:** Primary KPIs, active filters, and comparative context (selected workspace vs. all-workspaces baseline) are immediately scannable across daylight, warm dark, and high-contrast themes with tabular numerals (`font-variant-numeric: tabular-nums`).
-- **Complete 5-State Coverage:** Every view explicitly handles `empty` (why it is empty + 1-command action to populate), `loading` (zero layout shift), `partial` (graceful degradation when optional stores are absent), `populated` (no horizontal overflow at scale), and `error` (plain-English failure + recovery step).
-- **Zero Dead-End Truncations:** Every table row, path, or log cell that slices text provides a hover tooltip and a 1-click inline drawer (`▸`/`▾`) to inspect the full content in place.
-- **WCAG Contrast, Focus & Keyboard `a11y`:** Semantic landmarks, keyboard navigation (`Tab`, `Enter`, `Space`, `Escape`), visible `:focus-visible` rings, ARIA states (`aria-expanded`, `aria-selected`), and `<img>` `alt` coverage.
+### Branch 1 — HID Hierarchy, Flexible Art Direction, Anti-Slop, 5 States & Accessibility ([`/hipster-ux`](skills/hipster-ux/SKILL.md))
+- **Surface-Aware 5-Second Hierarchy & Zero Preset Themes:** Adapts visual structure cleanly for both websites/editorial pages and data-dense apps using domain-fit semantic tokens, intentional typography pairings, and reference synthesis without thundering-herd cloning.
+- **User Taste Profile & Anti-Rut Rotation:** Learns your inclinations and hard avoids in `~/.config/hipster/taste-profile.json` (`/hipster taste`) while rotating motifs, type pairings, and layouts across designs so you never fall into a visual rut.
+- **Zero AI Slop & Complete 5-State Coverage:** Strips boilerplate dark-glow/sparkle-pill/Lorem-ipsum clichés and finishes `empty`, `loading` (zero layout shift), `partial`, `populated`, and `error` states.
+- **Zero Dead-End Truncations & Invariant HID `a11y`:** Enforces `▸`/`▾` inline drawers on truncated cells, Fitts's `>= 44×44px` hit targets, semantic landmarks (`<title>`, single `<h1>`), keyboard nav, `:focus-visible`, `prefers-reduced-motion`, and WCAG AA/AAA contrast.
 
 ### Branch 2 — Developer Experience (DX), CLI Ergonomics & Human Copy ([`/hipster-dx`](skills/hipster-dx/SKILL.md))
 - **1-Command Zero-Config Onboarding:** A developer can clone and run `node scripts/install-all.js` or `npm test` with zero mandatory flags or environment ceremony.
@@ -128,7 +128,7 @@ And enforces the **Three Gates of Hipster** from line one:
 | Skill / Subagent | What it does |
 |---|---|
 | `hipster` | Applies the 4 framing questions, 5-rung Taste & Friction Elimination Ladder, and 3 gates ([`skills/hipster/SKILL.md`](skills/hipster/SKILL.md)) across `lite`, `full`, `paranoid`, and `off` levels and switches persona (`samuel` $\leftrightarrow$ `samantha`). |
-| `hipster-ux` | Audits or polishes visual hierarchy, multi-theme token parity (`Gallery Daylight`, `Studio Espresso`, `Bauhaus AAA`, `Nordic Matcha`), all 5 UI states (`empty`, `loading`, `partial`, `populated`, `error`), inline `▸`/`▾` truncation drawers, and WCAG `a11y` ([`skills/hipster-ux/SKILL.md`](skills/hipster-ux/SKILL.md)), including `--ci` gate mode. |
+| `hipster-ux` | Audits or crafts websites & apps for 5-second HID hierarchy, reference-driven art direction (zero preset themes, anti-thundering-herd), user taste memory with anti-rut rotation, AI-slop elimination, all 5 UI states, inline `▸`/`▾` truncation drawers, and WCAG `a11y` ([`skills/hipster-ux/SKILL.md`](skills/hipster-ux/SKILL.md)), including `--ci` gate mode. |
 | `hipster-dx` | Audits or polishes 1-command onboarding, zero-config CLI ergonomics, actionable human error copy, and README/docs truth parity ([`skills/hipster-dx/SKILL.md`](skills/hipster-dx/SKILL.md)), including `--ci` gate mode. |
 | `hipster-verify` | Runs deterministic live-glass E2E verification (`new vm.Script()` inline script compilation, Headless Chrome desktop/mobile DOM rendering, desktop CDP probe, and cold-start CLI execution), updates `.hipster.json` `liveProofs`, and emits `[HIPSTER-VERIFIED]` ([`skills/hipster-verify/SKILL.md`](skills/hipster-verify/SKILL.md)). |
 | `hipster-gain` | Local UX/DX & live-glass scoreboard ([`skills/hipster-gain/SKILL.md`](skills/hipster-gain/SKILL.md)): active persona, design invariants, friction removed, `liveProofs`, `PreToolUse` broken-script catches, and active validation stack. |
@@ -176,6 +176,9 @@ And enforces the **Three Gates of Hipster** from line one:
 - **Interactive Commands:**
   - `/hipster [lite|full|paranoid|off]` (or `/sammy`, `$hipster`, `@hipster`, `"stop hipster"`) — Switch rigor level for the active session.
   - `/hipster persona samuel` / `/hipster persona samantha` — Switch active persona in `.hipster.json` and automatically sync `assets/hero.png`, `assets/logo.png`, `assets/logo-dark.png`, `assets/badge.svg`, `assets/badge-dark.svg`, `assets/seal.svg`, `assets/seal-dark.svg`, and `favicon.ico` to Samuel (Option A) or Samantha (Option C).
+  - `/hipster taste` (or `node hooks/glass.js --taste`) — View your local cross-project stylistic taste profile (`~/.config/hipster/taste-profile.json`) and anti-rut rotation status.
+  - `/hipster taste like <cue>` / `/hipster taste avoid <cue>` / `/hipster taste ref <cue>` — Save stylistic inclinations, hard avoids, or structural reference cues over time.
+  - `/hipster taste record <direction> [| surface=website|app | motif=<tag> | polarity=light|dark|adaptive|chromatic | type=<pairing>]` — Record a chosen direction to power automatic anti-rut rotation (`/hipster taste reset` clears local taste history).
   - `/hipster verify [path]` — Compile all inline `<script>` blocks across tracked HTML files via `new vm.Script()` and record a `liveProof`.
   - `/hipster verify --dom <file.html|url>` — Render live desktop DOM (`1440x900`) in Headless Chrome and trap uncaught runtime console errors.
   - `/hipster verify --mobile <file.html|url>` — Render live mobile viewport (`390x844` iPhone 15 Pro) in Headless Chrome and audit `<meta name="viewport">` and `<img>` `alt` accessibility.
@@ -203,7 +206,7 @@ When peer stores exist in a workspace, [`hooks/session-start.js`](hooks/session-
 
 ```text
 [HIPSTER-VERIFIED id=VAL-01 surface=dashboard.html+cli status=PASS]
-Verified 2-realm topology switcher pills display live file counts across Gallery Daylight and Studio Espresso themes, inter-module flow summary renders cleanly in #topo-summary, and inline script compiles with zero syntax errors.
+Verified 2-realm topology switcher pills display live file counts across adaptive light and dark polarity tokens, inter-module flow summary renders cleanly in #topo-summary, and inline script compiles with zero syntax errors.
 
 User flow verified: 1-click toggle between 🛡️ Security Trust Boundaries and 🏗️ System Architecture & Flow + row click drawer.
 Friction removed: Surfaced directed inter-module flows directly in the topology subtitle without extra clicks.
@@ -289,10 +292,10 @@ agy plugin install https://github.com/openasocket/Hipster
 gemini extensions install https://github.com/openasocket/Hipster
 ```
 
-**Switch Active Persona & Rebuild Multi-Theme Brand Assets (`Samuel` $\leftrightarrow$ `Samantha`):**
+**Switch Active Persona & Rebuild Adaptive Light/Dark Brand Assets (`Samuel` $\leftrightarrow$ `Samantha`):**
 
 ```bash
-# Promote Samuel (Option A) or Samantha (Option C) across Gallery Daylight & Studio Espresso badges, seals, hero.png, and favicon.ico:
+# Promote Samuel (Option A) or Samantha (Option C) across light & dark README badges, seals, hero.png, and favicon.ico:
 uv run --with pillow python3 scripts/build-assets.py --persona samuel
 uv run --with pillow python3 scripts/build-assets.py --persona samantha
 ```
@@ -307,7 +310,7 @@ Switch levels anytime with `/hipster`, `/sammy`, `$hipster`, or `@hipster` follo
 |---|---|---|
 | `lite` | Polishes what was asked and names any skipped interaction state or friction shortcut in one line. | Off |
 | `full` (default) | Applies all rules, the 5-rung Taste & Friction Elimination Ladder, and the 3 gates from [`skills/hipster/SKILL.md`](skills/hipster/SKILL.md) and [`AGENTS.md`](AGENTS.md). | Blocks broken inline `<script>` syntax in HTML writes (`new vm.Script()`), uncensored `.hipster.json` / Crew store writes, hardcoded secrets, and `.ai-audit/` VIBES tampering |
-| `paranoid` (alias: `ultra`) | Enforces pixel-perfect visual scrutiny across all 4 themes (`Gallery Daylight`, `Studio Espresso`, `Bauhaus AAA`, `Nordic Matcha`), strict WCAG AAA contrast/keyboard `a11y`, zero-warning live DOM rendering across desktop (`1440x900`) and mobile (`390x844`), and questions any unrequested UI chrome or CLI flag before writing. | Everything in `full` + blocks literal credential assignments, unsafe shell commands (`curl … \| sh`, `chmod 777`, `--no-verify`), and disabled TLS verification |
+| `paranoid` (alias: `ultra`) | Enforces pixel-perfect visual scrutiny across adaptive light/dark polarity, zero AI slop, strict WCAG AAA contrast/keyboard `a11y`, zero-warning live DOM rendering across desktop (`1440x900`) and mobile (`390x844`), and questions any unrequested UI chrome or CLI flag before writing. | Everything in `full` + blocks literal credential assignments, unsafe shell commands (`curl … \| sh`, `chmod 777`, `--no-verify`), and disabled TLS verification |
 | `off` | Stops applying the rules. | Off |
 
 Default level: `HIPSTER_LEVEL` in the environment, else `defaultLevel` in `~/.config/hipster/config.json`, else `full`. Levels are stored per session in `HIPSTER_STATE_DIR`, so parallel agents working in the same repository never overwrite each other's active level.
@@ -322,7 +325,7 @@ Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run four ze
 |---|---|---|
 | `SessionStart` | [`hooks/session-start.js`](hooks/session-start.js) | Injects the active level's ruleset and persona (`Slick Sammy — Samuel / Samantha`) from [`skills/hipster/SKILL.md`](skills/hipster/SKILL.md), `.hipster.json` design invariants & live-glass status, the machine's `Live-Glass Tooling [...]` stack, and active `Crew Peers [active]` summary. |
 | `SubagentStart` | [`hooks/subagent-start.js`](hooks/subagent-start.js) | Passes the active session's Hipster ruleset, persona, `.hipster.json` design invariants, and Crew peer context to spawned child subagents (`HIPSTER_SUBAGENTS=0` disables this). |
-| `UserPromptSubmit` | [`hooks/prompt.js`](hooks/prompt.js) | Handles `/hipster` and `/sammy` commands: level switching (`lite \| full \| paranoid \| off`), `persona samuel\|samantha`, `verify [path\|--dom\|--mobile]`, `tooling`, `flow <text>`, `invariant <rule>`, `friction <text>`, `share on\|off`, `crew`, and `gain`. |
+| `UserPromptSubmit` | [`hooks/prompt.js`](hooks/prompt.js) | Handles `/hipster` and `/sammy` commands: level switching (`lite \| full \| paranoid \| off`), `persona samuel\|samantha`, `taste [like\|avoid\|ref\|record\|reset]`, `verify [path\|--dom\|--mobile]`, `tooling`, `flow <text>`, `invariant <rule>`, `friction <text>`, `share on\|off`, `crew`, and `gain`. |
 | `PreToolUse` | [`hooks/guard.js`](hooks/guard.js) | Inspects `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, and `Bash` calls before execution (`HIPSTER_GUARD=0` disables this). Compiles every inline `<script>` block in HTML writes via `verifyHtmlInlineScripts()` (`new vm.Script()`) and denies broken client JavaScript with the exact line number; enforces strict censorship on `.hipster.json` and sibling Crew stores; blocks hardcoded secrets and `.ai-audit/` VIBES tampering. |
 
 ---
@@ -364,12 +367,12 @@ Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run four ze
 </picture>
 ```
 
-**Compact README Pill Badge — Gallery Daylight Default or Persona-Pinned (Markdown):**
+**Compact README Pill Badge — Light Default or Persona-Pinned (Markdown):**
 
 ```markdown
 [![Hipster Verified: Obvious (<5s) · Polished (5 States) · Live-Verified](https://raw.githubusercontent.com/openasocket/Hipster/main/assets/badge.png)](https://github.com/openasocket/Hipster)
 
-<!-- Or pin specifically to Samuel or Samantha (Gallery Daylight / Studio Espresso Dark): -->
+<!-- Or pin specifically to Samuel or Samantha (light / dark variants available): -->
 [![Hipster Verified (Samuel)](https://raw.githubusercontent.com/openasocket/Hipster/main/assets/badge-samuel.png)](https://github.com/openasocket/Hipster)
 [![Hipster Verified (Samantha)](https://raw.githubusercontent.com/openasocket/Hipster/main/assets/badge-samantha.png)](https://github.com/openasocket/Hipster)
 ```
@@ -394,8 +397,8 @@ Run /hipster-ux, /hipster-dx, and /hipster-verify on this repository, complete a
 
 ## FAQ
 
-**Why does Hipster default to `Gallery Daylight` and require multi-theme verification instead of dark-only?**
-Because dark-only interfaces with neon green text are fine for 3 a.m. incident terminals (`NeckBeard` and `EdgeLord`), but real human software is used in daylight offices, sunlit mobile viewports, and accessibility screen readers. Hipster verifies contrast and semantic tokens across `Gallery Daylight`, `Studio Espresso`, `Bauhaus AAA`, and `Nordic Matcha`.
+**Why does Hipster ban canned preset themes and instead use reference synthesis + taste memory with anti-rut rotation?**
+Because preset themes and viral design-gallery templates create a thundering herd where every AI-built site looks identical. Hipster keeps Human Interface Design and UX psychology sciences invariant (5-Second Test, WCAG contrast, Fitts's/Hick's/Gestalt/Doherty laws, all 5 states), while keeping art direction flexible: deriving domain-fit semantic tokens from fresh references, learning your personal inclinations in local-only `~/.config/hipster/taste-profile.json`, rotating motifs/typography/layouts to prevent ruts, and stripping AI slop before shipping.
 
 **Why does Hipster block `.html` writes in `PreToolUse` when an inline `<script>` has a syntax error?**
 Because multi-stage JS/TS template literals that generate standalone HTML dashboards frequently suffer from single-escaped newlines (`\n` instead of `\\n`) or unescaped quotes inside tooltip attributes. Unit tests that check `html.includes('Dashboard')` pass 100%, while the user opens the file in a browser and sees a dead page. Compiling every `<script>` block with Node's `new vm.Script()` in [`hooks/guard.js`](hooks/guard.js) catches the exact line number before the file ever hits disk.

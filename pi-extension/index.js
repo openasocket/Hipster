@@ -20,6 +20,8 @@ const {
   verifyFileOrDirScripts,
   readProjectConfig,
   writeProjectConfig,
+  writeTasteProfile,
+  formatTasteSummary,
   formatProjectContext,
 } = require('../hooks/glass.js');
 
@@ -35,6 +37,16 @@ export function parseHipsterCommand(rawInput, currentLevel = DEFAULT_LEVEL) {
   if (verb === 'status') return { type: 'status' };
   if (verb === 'verify') return { type: 'verify', value: trimmed.slice(6).trim() };
   if (verb === 'flow') return { type: 'flow', value: trimmed.slice(4).trim() };
+  if (verb === 'taste') {
+    if (parts.length === 1) return { type: 'taste', op: 'show', value: '' };
+    const op = parts[1].toLowerCase();
+    const afterSub = trimmed.slice(5).trim();
+    const val = afterSub.slice(parts[1].length).trim();
+    if (op === 'reset' || op === 'clear') return { type: 'taste', op: 'reset', value: '' };
+    if (op === 'show' || op === 'status') return { type: 'taste', op: 'show', value: '' };
+    if (['like', 'avoid', 'ref', 'record'].includes(op) && val) return { type: 'taste', op, value: val };
+    return { type: 'invalid' };
+  }
   if (verb === 'persona') {
     const p = normalizePersona(parts[1]);
     return p ? { type: 'persona', value: p } : { type: 'invalid' };
@@ -79,10 +91,10 @@ export default function registerHipsterPi(host) {
   }
 
   const commandSpec = {
-    description: 'Configure Hipster level (lite|full|paranoid|off), persona (samuel|samantha), live-glass verify, or git sharing',
+    description: 'Configure Hipster level (lite|full|paranoid|off), persona (samuel|samantha), taste memory, live-glass verify, or git sharing',
     getArgumentCompletions: (prefix) => {
       const p = String(prefix || '').trimStart();
-      return [...LEVELS, 'ultra', 'off', 'status', 'verify', 'persona samuel', 'persona samantha', 'share on', 'share off', 'flow ']
+      return [...LEVELS, 'ultra', 'off', 'status', 'verify', 'taste', 'taste like ', 'taste avoid ', 'taste ref ', 'taste record ', 'persona samuel', 'persona samantha', 'share on', 'share off', 'flow ']
         .filter((opt) => opt.startsWith(p))
         .map((value) => ({ value, label: value }));
     },
@@ -132,6 +144,19 @@ export default function registerHipsterPi(host) {
         ctx?.ui?.notify?.(`Saved active UX/DX flow: ${saved.activeFlow}`, 'info');
         return;
       }
+      if (cmd.type === 'taste') {
+        if (cmd.op === 'reset') {
+          writeTasteProfile({ reset: true });
+          ctx?.ui?.notify?.('Cleared local Hipster taste profile.', 'info');
+          return;
+        }
+        if (cmd.op === 'like') writeTasteProfile({ addInclination: cmd.value });
+        else if (cmd.op === 'avoid') writeTasteProfile({ addAvoid: cmd.value });
+        else if (cmd.op === 'ref') writeTasteProfile({ addReference: cmd.value });
+        else if (cmd.op === 'record') writeTasteProfile({ recordDirection: cmd.value });
+        ctx?.ui?.notify?.(formatTasteSummary(), 'info');
+        return;
+      }
       if (cmd.type === 'share') {
         const shared = cmd.value === 'on';
         writeProjectConfig(process.cwd(), { shared });
@@ -139,7 +164,7 @@ export default function registerHipsterPi(host) {
         ctx?.ui?.notify?.(`Git sharing of .hipster.json ${shared ? 'enabled' : 'disabled (moved local)'}.`, 'info');
         return;
       }
-      ctx?.ui?.notify?.('Usage: /hipster [lite|full|paranoid|off|persona samuel|samantha|verify [path]|flow <val>|share on|off]', 'warning');
+      ctx?.ui?.notify?.('Usage: /hipster [lite|full|paranoid|off|persona samuel|samantha|taste [like|avoid|ref|record|reset]|verify [path]|flow <val>|share on|off]', 'warning');
     },
   };
 
