@@ -16,9 +16,9 @@ Audit or refine any user interface, HTML template, dashboard, or component again
 ## Steps
 
 1. **Scope & Peer Invariants.** Inspect the target view, HTML generator, CSS tokens, or component tree. Read `.hipster.json` (`designInvariants`, `activeFlow`), `.rainmaker.json` (`activeOutcome`, `cutline`), and `.propellerhead.json` (`invariants`) when present.
-2. **5-Second Visual Hierarchy (`Obvious`).**
+2. **5-Second Visual Hierarchy & Multi-Theme Token Parity (`Obvious`).**
    - Confirm the primary metric, active filter/workspace selection, and comparative baseline are legible within 5 seconds without scrolling or reading docs.
-   - Verify consistent use of house design tokens (color variables, tabular numerals `font-variant-numeric: tabular-nums`, spacing rhythm, and badge/pill affordances).
+   - Verify consistent use of house design tokens across **multiple visual themes** (e.g., `Gallery Daylight` warm editorial light default, `Studio Espresso` warm dark, `Bauhaus AAA` high-contrast daylight/ink, and `Nordic Matcha` tactile glass)—never ship a dark-only interface without first-class daylight and high-contrast theme parity.
 3. **Complete All 5 Interaction States (`Polished`).**
    - **Empty:** Shows why it is empty and the exact 1-step command or button to populate it—never a blank container or `NaN`/`undefined`.
    - **Loading:** Preserves layout stability without jarring shifts.
