@@ -8,6 +8,7 @@
 //   - "/hipster invariant <rule>" appends a design invariant to .hipster.json.
 //   - "/hipster friction <summary>" appends a removed friction record to .hipster.json.
 //   - "/hipster share [on|off]" toggles git sharing of .hipster.json.
+//   - "/hipster taste [like|avoid|ref|record|reset ...]" manages local user stylistic inclinations & anti-rut history.
 //   - "/hipster crew" displays active 5-Character Crew status.
 //   - "/hipster gain" displays local UX/DX & live-glass telemetry summary.
 
@@ -27,6 +28,9 @@ const {
   formatToolingSummaryLine,
   readProjectConfig,
   writeProjectConfig,
+  writeTasteProfile,
+  formatTasteSummary,
+  detectStylisticRut,
   formatProjectContext,
   formatCrewContext,
   formatGainSummary,
@@ -59,6 +63,7 @@ function parseCommand(prompt) {
     if (sub === 'gain' || sub === 'stats') return { action: 'gain' };
     if (sub === 'flow') return { action: 'flow', value: '' };
     if (sub === 'share') return { action: 'share', value: '' };
+    if (sub === 'taste') return { action: 'taste', op: 'show', value: '' };
     return 'unknown';
   }
 
@@ -71,6 +76,18 @@ function parseCommand(prompt) {
   if (sub === 'flow') return { action: 'flow', value: rest.slice(4).trim() };
   if (sub === 'invariant') return { action: 'invariant', value: rest.slice(9).trim() };
   if (sub === 'friction') return { action: 'friction', value: rest.slice(8).trim() };
+  if (sub === 'taste') {
+    const op = tokens[1].toLowerCase();
+    const afterSub = rest.slice(5).trim();
+    const arg = afterSub.slice(tokens[1].length).trim();
+    if (op === 'reset' || op === 'clear') return { action: 'taste', op: 'reset', value: '' };
+    if (op === 'show' || op === 'list' || op === 'status') return { action: 'taste', op: 'show', value: '' };
+    if (['like', 'prefer', 'inclination', 'avoid', 'dislike', 'ban', 'ref', 'reference', 'record', 'shipped', 'unlike', 'unavoid', 'unref'].includes(op)) {
+      if (!arg) return 'unknown';
+      return { action: 'taste', op, value: arg };
+    }
+    return 'unknown';
+  }
   if (sub === 'crew') return { action: 'crew' };
   if (sub === 'gain' || sub === 'stats') return { action: 'gain' };
   if (sub === 'share') {
@@ -80,7 +97,45 @@ function parseCommand(prompt) {
   return 'unknown';
 }
 
-function handleSubcommand(cmd, cwd) {
+function handleSubcommand(cmd, cwd, env = process.env) {
+  if (cmd.action === 'taste') {
+    if (cmd.op === 'show') {
+      return `${formatTasteSummary(env)}\n\nCommands: /hipster taste like <cue> | avoid <cue> | ref <cue> | record <direction> [| surface=website|app | motif=<tag> | polarity=light|dark|adaptive|chromatic | type=<pairing>] | reset`;
+    }
+    if (cmd.op === 'reset') {
+      writeTasteProfile({ reset: true }, env);
+      return `HIPSTER local user taste profile cleared (~/.config/hipster/taste-profile.json). Confirm in one short line.`;
+    }
+    let saved;
+    let verbLabel = 'updated';
+    if (cmd.op === 'like' || cmd.op === 'prefer' || cmd.op === 'inclination') {
+      saved = writeTasteProfile({ addInclination: cmd.value }, env);
+      verbLabel = `inclination saved ("${cmd.value}")`;
+    } else if (cmd.op === 'unlike') {
+      saved = writeTasteProfile({ removeInclination: cmd.value }, env);
+      verbLabel = `inclination removed ("${cmd.value}")`;
+    } else if (cmd.op === 'avoid' || cmd.op === 'dislike' || cmd.op === 'ban') {
+      saved = writeTasteProfile({ addAvoid: cmd.value }, env);
+      verbLabel = `hard avoid saved ("${cmd.value}")`;
+    } else if (cmd.op === 'unavoid') {
+      saved = writeTasteProfile({ removeAvoid: cmd.value }, env);
+      verbLabel = `avoid removed ("${cmd.value}")`;
+    } else if (cmd.op === 'ref' || cmd.op === 'reference') {
+      saved = writeTasteProfile({ addReference: cmd.value }, env);
+      verbLabel = `structural reference saved ("${cmd.value}" — synthesize principles, never clone wholesale)`;
+    } else if (cmd.op === 'unref') {
+      saved = writeTasteProfile({ removeReference: cmd.value }, env);
+      verbLabel = `reference removed ("${cmd.value}")`;
+    } else if (cmd.op === 'record' || cmd.op === 'shipped') {
+      saved = writeTasteProfile({ recordDirection: cmd.value }, env);
+      const rut = detectStylisticRut(saved);
+      verbLabel = rut.inRut
+        ? `direction recorded — ANTI-RUT TRIGGERED (${rut.warning})`
+        : `direction recorded (${saved.recentDirections.length} recent tracked)`;
+    }
+    return `HIPSTER user taste profile ${verbLabel}. Confirm in one short line.\n\n${formatTasteSummary(env)}`;
+  }
+
   if (cmd.action === 'persona') {
     if (!cmd.value) {
       const cfg = readProjectConfig(cwd);
@@ -197,7 +252,7 @@ async function main() {
   if (cmd === 'unknown') {
     emitContext(
       'UserPromptSubmit',
-      `HIPSTER: unknown command or level. Use lite, full, paranoid, off, persona samuel|samantha, verify [path|--dom|--mobile], tooling, flow <text>, invariant <rule>, friction <text>, share on|off, crew, or gain. Level stays ${current}.`
+      `HIPSTER: unknown command or level. Use lite, full, paranoid, off, persona samuel|samantha, taste [like|avoid|ref|record|reset], verify [path|--dom|--mobile], tooling, flow <text>, invariant <rule>, friction <text>, share on|off, crew, or gain. Level stays ${current}.`
     );
     return;
   }

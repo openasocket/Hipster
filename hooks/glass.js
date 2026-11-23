@@ -12,7 +12,10 @@ const { createHash } = require('crypto');
 const { execFileSync, spawn, spawnSync } = require('child_process');
 const { normalizePersona, personaDisplayName, DEFAULT_PERSONA, configBase, readGuardStats } = require('./lib');
 
-const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1200);
+const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1500);
+
+const ALLOWED_SURFACES = new Set(['website', 'app', 'hybrid', 'cli']);
+const ALLOWED_POLARITIES = new Set(['light', 'dark', 'adaptive', 'chromatic']);
 
 // Sibling 5-Character Crew repo-local stores and shared PM intake queue.
 const CREW_PEER_FILES = {
@@ -474,14 +477,20 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
   const html = String(htmlContent || '');
   const issues = [];
 
-  // 1. Check <img> tags without alt attribute
+  // 1. Check <img> tags without alt attribute or with empty/missing src
   const imgRe = /<img\b([^>]*)>/gi;
   let m;
   while ((m = imgRe.exec(html)) !== null) {
     const attrs = m[1] || '';
+    const line = html.slice(0, m.index).split('\n').length;
     if (!/\balt\s*=/i.test(attrs) && !/\brole\s*=\s*["']presentation["']/i.test(attrs) && !/\baria-hidden\s*=\s*["']true["']/i.test(attrs)) {
-      const line = html.slice(0, m.index).split('\n').length;
       issues.push({ kind: 'a11y-img-alt', line, message: '<img> missing alt attribute' });
+    }
+    const srcMatch = /\bsrc\s*=\s*(?:["']([^"']*)["']|([^\s>]+))/i.exec(attrs);
+    const hasSrcset = /\bsrcset\s*=\s*["'][^"']+["']/i.test(attrs);
+    const srcVal = srcMatch ? String(srcMatch[1] ?? srcMatch[2] ?? '').trim() : '';
+    if (!hasSrcset && (!srcVal || srcVal === '#' || /^about:blank$/i.test(srcVal))) {
+      issues.push({ kind: 'html-empty-img-src', line, message: '<img> has missing or empty src attribute' });
     }
   }
 
@@ -524,6 +533,62 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
     issues.push({ kind: 'hid-reduced-motion', line: 1, message: 'CSS defines animations/transitions without a @media (prefers-reduced-motion: reduce) fallback' });
   }
 
+  // 6. Document & Website Structural Hierarchy: <title> and single clear <h1> on full HTML documents
+  if (/<head\b/i.test(html)) {
+    const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+    if (!titleMatch || !String(titleMatch[1] || '').trim()) {
+      issues.push({ kind: 'html-missing-title', line: 1, message: 'HTML <head> missing a non-empty <title> element' });
+    }
+  }
+  if (/<head\b/i.test(html) && /<body\b/i.test(html)) {
+    const h1Matches = html.match(/<h1\b[^>]*>/gi) || [];
+    if (h1Matches.length === 0) {
+      issues.push({ kind: 'hid-heading-hierarchy', line: 1, message: 'Full HTML document missing primary <h1> landmark heading' });
+    } else if (h1Matches.length > 1) {
+      issues.push({ kind: 'hid-heading-hierarchy', line: 1, message: `HTML document defines ${h1Matches.length} <h1> elements; isolate one primary <h1> per page` });
+    }
+  }
+
+  // 7. Anti-"AI Slop" Placeholder & Boilerplate Copy Check (visible text only)
+  const visibleText = html
+    .replace(/<(?:script|style|noscript)\b[\s\S]*?<\/(?:script|style|noscript)>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ');
+  const slopPatterns = [
+    { re: /\blorem\s+ipsum\b/i, label: 'Lorem ipsum placeholder text' },
+    { re: /\bdolor\s+sit\s+amet\b/i, label: 'Latin placeholder copy' },
+    { re: /\[\s*your\s+(?:company|brand|product|tagline|name)\b[^\]]*\]/i, label: 'Unfilled template bracket placeholder' },
+    { re: /\b(?:elevate\s+your\s+workflow|unleash\s+the\s+power\s+of\s+ai|insert\s+tagline\s+here)\b/i, label: 'Generic AI-slop filler copy' },
+  ];
+  for (const sp of slopPatterns) {
+    if (sp.re.test(visibleText)) {
+      issues.push({ kind: 'ai-slop-placeholder', line: 1, message: `${sp.label} detected in rendered page copy` });
+      break;
+    }
+  }
+
+  return issues;
+}
+
+function auditLocalHtmlImageAssets(htmlContent, htmlFilePath) {
+  const html = String(htmlContent || '');
+  const baseDir = path.dirname(htmlFilePath);
+  const issues = [];
+  const imgRe = /<img\b([^>]*)>/gi;
+  let m;
+  while ((m = imgRe.exec(html)) !== null) {
+    const attrs = m[1] || '';
+    const srcMatch = /\bsrc\s*=\s*(?:["']([^"']*)["']|([^\s>]+))/i.exec(attrs);
+    if (!srcMatch) continue;
+    const rawSrc = String(srcMatch[1] ?? srcMatch[2] ?? '').trim();
+    if (!rawSrc || rawSrc === '#' || /^(?:https?:|data:|blob:|\/\/|\/)/i.test(rawSrc)) continue;
+    const cleanRel = rawSrc.split(/[?#]/)[0];
+    if (!cleanRel) continue;
+    const targetAsset = path.resolve(baseDir, cleanRel);
+    if (!fs.existsSync(targetAsset)) {
+      const line = html.slice(0, m.index).split('\n').length;
+      issues.push({ kind: 'live-img-missing', line, message: `Broken local image asset: "${cleanRel}" not found relative to ${path.basename(htmlFilePath)}` });
+    }
+  }
   return issues;
 }
 
@@ -557,7 +622,12 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
   }
 
   const scriptRes = isUrl ? { valid: true, scriptsChecked: 0, errors: [] } : verifyHtmlInlineScripts(htmlContent, path.basename(resolvedFile));
-  const uxWarnings = isUrl ? [] : auditStaticHtmlUxAndA11y(htmlContent, viewport);
+  const uxWarnings = isUrl
+    ? []
+    : [
+        ...auditStaticHtmlUxAndA11y(htmlContent, viewport),
+        ...(options.skipAssetCheck ? [] : auditLocalHtmlImageAssets(htmlContent, resolvedFile)),
+      ];
 
   if (!scriptRes.valid) {
     return {
@@ -620,6 +690,7 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
     }
 
     const domRendered = dumpedDom.length > 0 && /<(?:html|body)\b/i.test(dumpedDom);
+    const finalWarnings = isUrl && domRendered ? auditStaticHtmlUxAndA11y(dumpedDom, viewport) : uxWarnings;
     return {
       valid: runtimeErrors.length === 0 && (domRendered || res.status === 0),
       surface: `${viewport}-headless-chrome+vm.Script`,
@@ -628,7 +699,7 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
       domRendered,
       domLength: dumpedDom.length,
       errors: runtimeErrors,
-      warnings: uxWarnings,
+      warnings: finalWarnings,
     };
   } catch {
     return {
@@ -883,6 +954,231 @@ function appendCrewInboxProposal(root = process.cwd(), proposal = {}) {
   return record;
 }
 
+// ---------------------------------------------------------------------------
+// Local User Taste Profile (~/.config/hipster/taste-profile.json) & Anti-Rut
+// ---------------------------------------------------------------------------
+
+function tasteProfilePath(env = process.env) {
+  if (env.HIPSTER_TASTE_PATH) return env.HIPSTER_TASTE_PATH;
+  return path.join(configBase(env), 'hipster', 'taste-profile.json');
+}
+
+function sanitizeDirectionEntry(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const direction = sanitizeText(raw, 140);
+    if (!direction) return null;
+    return {
+      direction,
+      surface: 'website',
+      motif: '',
+      polarity: 'adaptive',
+      typography: '',
+      recordedAt: new Date().toISOString(),
+    };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const direction = sanitizeText(String(raw.direction || ''), 140);
+  if (!direction) return null;
+  const surfaceRaw = String(raw.surface || 'website').trim().toLowerCase();
+  const polarityRaw = String(raw.polarity || 'adaptive').trim().toLowerCase();
+  return {
+    direction,
+    surface: ALLOWED_SURFACES.has(surfaceRaw) ? surfaceRaw : 'website',
+    motif: sanitizeText(String(raw.motif || ''), 60),
+    polarity: ALLOWED_POLARITIES.has(polarityRaw) ? polarityRaw : 'adaptive',
+    typography: sanitizeText(String(raw.typography || ''), 80),
+    recordedAt: sanitizeText(String(raw.recordedAt || new Date().toISOString()), 40),
+  };
+}
+
+function parseDirectionRecordInput(rawText) {
+  const parts = String(rawText || '').split('|').map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const entry = {
+    direction: parts[0],
+    surface: 'website',
+    motif: '',
+    polarity: 'adaptive',
+    typography: '',
+  };
+  for (const part of parts.slice(1)) {
+    const kv = part.match(/^([a-zA-Z_-]+)\s*[:=]\s*(.+)$/);
+    if (!kv) continue;
+    const key = kv[1].toLowerCase();
+    const val = kv[2].trim();
+    if (key === 'surface') entry.surface = val.toLowerCase();
+    else if (key === 'motif' || key === 'style') entry.motif = val;
+    else if (key === 'polarity' || key === 'mode') entry.polarity = val.toLowerCase();
+    else if (key === 'type' || key === 'typography' || key === 'font') entry.typography = val;
+  }
+  return sanitizeDirectionEntry(entry);
+}
+
+function sanitizeTasteProfile(raw = {}) {
+  const recentRaw = Array.isArray(raw.recentDirections) ? raw.recentDirections : [];
+  const recentDirections = [];
+  for (const item of recentRaw) {
+    const clean = sanitizeDirectionEntry(item);
+    if (clean) recentDirections.push(clean);
+  }
+  return {
+    version: 1,
+    inclinations: sanitizeStringList(raw.inclinations, 20, 120),
+    avoids: sanitizeStringList(raw.avoids, 20, 120),
+    references: sanitizeStringList(raw.references, 16, 120),
+    recentDirections: recentDirections.slice(-12),
+    updatedAt: sanitizeText(String(raw.updatedAt || ''), 40) || new Date().toISOString(),
+  };
+}
+
+function readTasteProfile(env = process.env) {
+  const fp = tasteProfilePath(env);
+  try {
+    if (fs.existsSync(fp)) {
+      return sanitizeTasteProfile(JSON.parse(fs.readFileSync(fp, 'utf8')));
+    }
+  } catch { /* fall back to empty profile */ }
+  return sanitizeTasteProfile({});
+}
+
+function writeTasteProfile(patch = {}, env = process.env) {
+  const fp = tasteProfilePath(env);
+  const base = patch.reset ? sanitizeTasteProfile({}) : readTasteProfile(env);
+
+  const removeCI = (arr, val) => {
+    const needle = sanitizeText(String(val || ''), 120).toLowerCase();
+    return arr.filter((x) => x.toLowerCase() !== needle);
+  };
+
+  let inclinations = patch.inclinations !== undefined ? patch.inclinations : [...base.inclinations];
+  if (patch.addInclination) inclinations = [...inclinations, patch.addInclination];
+  if (patch.removeInclination) inclinations = removeCI(inclinations, patch.removeInclination);
+
+  let avoids = patch.avoids !== undefined ? patch.avoids : [...base.avoids];
+  if (patch.addAvoid) avoids = [...avoids, patch.addAvoid];
+  if (patch.removeAvoid) avoids = removeCI(avoids, patch.removeAvoid);
+
+  let references = patch.references !== undefined ? patch.references : [...base.references];
+  if (patch.addReference) references = [...references, patch.addReference];
+  if (patch.removeReference) references = removeCI(references, patch.removeReference);
+
+  let recentDirections = patch.recentDirections !== undefined ? patch.recentDirections : [...base.recentDirections];
+  if (patch.recordDirection) {
+    const entry = typeof patch.recordDirection === 'string'
+      ? parseDirectionRecordInput(patch.recordDirection)
+      : sanitizeDirectionEntry(patch.recordDirection);
+    if (entry) recentDirections = [...recentDirections, entry];
+  }
+
+  const next = sanitizeTasteProfile({
+    inclinations,
+    avoids,
+    references,
+    recentDirections,
+    updatedAt: new Date().toISOString(),
+  });
+
+  fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
+  const tmp = `${fp}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, fp);
+  return next;
+}
+
+function detectStylisticRut(profile = {}) {
+  const recent = Array.isArray(profile.recentDirections) ? profile.recentDirections.slice(-4) : [];
+  const repeatedMotifs = [];
+  const repeatedTypography = [];
+  const repeatedPolarities = [];
+
+  if (recent.length >= 2) {
+    const lastTwo = recent.slice(-2);
+    const m0 = String(lastTwo[0].motif || '').trim().toLowerCase();
+    const m1 = String(lastTwo[1].motif || '').trim().toLowerCase();
+    if (m0 && m0 === m1) repeatedMotifs.push(lastTwo[1].motif);
+
+    const t0 = String(lastTwo[0].typography || '').trim().toLowerCase();
+    const t1 = String(lastTwo[1].typography || '').trim().toLowerCase();
+    if (t0 && t0 === t1) repeatedTypography.push(lastTwo[1].typography);
+  }
+
+  if (recent.length >= 3) {
+    const motifCounts = new Map();
+    const typeCounts = new Map();
+    for (const r of recent) {
+      const m = String(r.motif || '').trim();
+      if (m) motifCounts.set(m.toLowerCase(), (motifCounts.get(m.toLowerCase()) || 0) + 1);
+      const t = String(r.typography || '').trim();
+      if (t) typeCounts.set(t.toLowerCase(), (typeCounts.get(t.toLowerCase()) || 0) + 1);
+    }
+    for (const r of recent) {
+      const m = String(r.motif || '').trim();
+      if (m && (motifCounts.get(m.toLowerCase()) || 0) >= 3 && !repeatedMotifs.some((x) => x.toLowerCase() === m.toLowerCase())) {
+        repeatedMotifs.push(m);
+      }
+      const t = String(r.typography || '').trim();
+      if (t && (typeCounts.get(t.toLowerCase()) || 0) >= 3 && !repeatedTypography.some((x) => x.toLowerCase() === t.toLowerCase())) {
+        repeatedTypography.push(t);
+      }
+    }
+
+    const lastThreePol = recent.slice(-3).map((r) => String(r.polarity || '').trim().toLowerCase());
+    if (lastThreePol[0] && lastThreePol[0] !== 'adaptive' && lastThreePol.every((p) => p === lastThreePol[0])) {
+      repeatedPolarities.push(lastThreePol[0]);
+    }
+  }
+
+  const rotateAwayFrom = [
+    ...repeatedMotifs.map((m) => `motif:${m}`),
+    ...repeatedTypography.map((t) => `type:${t}`),
+    ...repeatedPolarities.map((p) => `polarity:${p}`),
+  ];
+  const inRut = rotateAwayFrom.length > 0;
+  const warning = inRut
+    ? `Repeated ${rotateAwayFrom.join(', ')} in recent designs — rotate motif, typography pairing, and layout cadence; offer 1 taste-aligned option + 1 fresh stretch option.`
+    : '';
+  return { inRut, repeatedMotifs, repeatedTypography, repeatedPolarities, rotateAwayFrom, warning };
+}
+
+function formatTasteContext(env = process.env) {
+  const profile = readTasteProfile(env);
+  const hasAny = profile.inclinations.length > 0
+    || profile.avoids.length > 0
+    || profile.references.length > 0
+    || profile.recentDirections.length > 0;
+  if (!hasAny) return '';
+
+  const parts = [];
+  if (profile.inclinations.length > 0) parts.push(`likes[${profile.inclinations.slice(0, 4).join(', ')}]`);
+  if (profile.avoids.length > 0) parts.push(`avoids[${profile.avoids.slice(0, 4).join(', ')}]`);
+  if (profile.references.length > 0) parts.push(`refs[${profile.references.slice(0, 3).join(', ')}] (synthesize, never clone)`);
+  if (profile.recentDirections.length > 0) {
+    const lastTwo = profile.recentDirections.slice(-2).map((d) => d.motif || d.direction);
+    parts.push(`recent[${lastTwo.join(' -> ')}]`);
+  }
+  const lines = [`User Taste Profile: ${parts.join(' | ')}`];
+  const rut = detectStylisticRut(profile);
+  if (rut.inRut) lines.push(`Anti-Rut Guard: ${rut.warning}`);
+  return lines.join('\n');
+}
+
+function formatTasteSummary(env = process.env) {
+  const profile = readTasteProfile(env);
+  const rut = detectStylisticRut(profile);
+  const lines = [
+    'Hipster User Taste Profile (Local — ~/.config/hipster/taste-profile.json)',
+    '─'.repeat(72),
+    `  Inclinations (${profile.inclinations.length}) : ${profile.inclinations.join(', ') || 'none recorded yet (/hipster taste like <cue>)'}`,
+    `  Hard Avoids  (${profile.avoids.length}) : ${profile.avoids.join(', ') || 'none recorded yet (/hipster taste avoid <cue>)'}`,
+    `  References   (${profile.references.length}) : ${profile.references.join(', ') || 'none recorded yet (/hipster taste ref <cue>)'}`,
+    `  Recent Runs  (${profile.recentDirections.length}) : ${profile.recentDirections.slice(-4).map((d) => `${d.direction}${d.motif ? ` [${d.motif}/${d.polarity}]` : ''}`).join(' -> ') || 'none recorded yet (/hipster taste record <direction>)'}`,
+    `  Anti-Rut Status  : ${rut.inRut ? `ROTATE (${rut.warning})` : 'Fresh — offer aligned options + 1 stretch direction on greenfield designs'}`,
+    '─'.repeat(72),
+  ];
+  return lines.join('\n');
+}
+
 function formatProjectContext(root = process.cwd(), env = process.env, options = {}) {
   const cfg = readProjectConfig(root, env);
   const lines = [];
@@ -900,6 +1196,8 @@ function formatProjectContext(root = process.cwd(), env = process.env, options =
   } else {
     lines.push('Hipster Store: uninitialized (use /hipster verify, /hipster persona samuel|samantha, or /hipster flow <text> to save .hipster.json)');
   }
+  const tasteLine = formatTasteContext(env);
+  if (tasteLine) lines.push(tasteLine);
   lines.push(formatToolingSummaryLine(env));
   if (options.includeCrew !== false) {
     const crew = formatCrewContext(root);
@@ -914,6 +1212,9 @@ function formatGainSummary(root = process.cwd(), env = process.env) {
   const htmlVerify = verifyFileOrDirScripts('', root);
   const toolingLine = formatToolingSummaryLine(env);
   const crew = formatCrewContext(root) || 'No sibling Crew stores active in this workspace';
+  const taste = readTasteProfile(env);
+  const rut = detectStylisticRut(taste);
+  const tasteSummary = `${taste.inclinations.length} inclination(s), ${taste.avoids.length} avoid(s), ${taste.references.length} ref(s), ${taste.recentDirections.length} recent • ${rut.inRut ? 'ROTATE (' + rut.rotateAwayFrom.join(', ') + ')' : 'anti-rut fresh'}`;
   return [
     `Hipster (Slick Sammy) UX/DX & Live-Glass Scoreboard`,
     '─'.repeat(72),
@@ -921,6 +1222,7 @@ function formatGainSummary(root = process.cwd(), env = process.env) {
     `  Active Flow         : ${cfg.activeFlow}`,
     `  Glass Status        : ${cfg.glassStatus}`,
     `  Design Invariants   : ${cfg.designInvariants.length} active`,
+    `  User Taste Profile  : ${tasteSummary}`,
     `  Friction Removed    : ${cfg.frictionRemoved.length} recorded item(s)`,
     `  Live-Glass Proofs   : ${cfg.liveProofs.length} proof(s) • HTML scan: ${htmlVerify.filesChecked} file(s), ${htmlVerify.scriptsChecked} inline <script>(s), ${htmlVerify.errors.length} error(s)`,
     `  PreToolUse Catches  : ${guard.total || 0} blocked write(s)`,
@@ -935,6 +1237,7 @@ module.exports = {
   verifyFileOrDirScripts,
   verifyLiveGlassSurface,
   auditStaticHtmlUxAndA11y,
+  auditLocalHtmlImageAssets,
   probeDesktopCdpPort,
   findExecutableOnPath,
   findBrowserBinary,
@@ -953,6 +1256,14 @@ module.exports = {
   syncPersonaAssets,
   localProjectFile,
   sharedProjectFile,
+  tasteProfilePath,
+  sanitizeTasteProfile,
+  parseDirectionRecordInput,
+  readTasteProfile,
+  writeTasteProfile,
+  detectStylisticRut,
+  formatTasteContext,
+  formatTasteSummary,
   readCrewPeerStores,
   formatCrewContext,
   appendCrewInboxProposal,
@@ -961,6 +1272,8 @@ module.exports = {
   CREW_PEER_FILES,
   RAINMAKER_INBOX_FILE,
   ALLOWED_GLASS_STATUS,
+  ALLOWED_SURFACES,
+  ALLOWED_POLARITIES,
   DEFAULT_INVARIANTS,
 };
 
@@ -969,6 +1282,8 @@ if (require.main === module) {
     const args = process.argv.slice(2);
     if (args.includes('--gain')) {
       process.stdout.write(formatGainSummary(process.cwd()) + '\n');
+    } else if (args.includes('--taste')) {
+      process.stdout.write(formatTasteSummary(process.env) + '\n');
     } else if (args.includes('--tooling')) {
       process.stdout.write(JSON.stringify(detectGlassTooling(), null, 2) + '\n');
     } else if (args.includes('--verify-dom') || args.includes('--verify-mobile')) {

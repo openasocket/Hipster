@@ -136,6 +136,9 @@ test('core ruleset parity, line limits, required gates, and forbidden terms', ()
     '.hipster.json',
     '.rainmaker-inbox.jsonl',
     '[HIPSTER-VERIFIED',
+    'No Preset Themes',
+    'Anti-Rut',
+    'Remove AI Slop',
   ];
 
   for (const phrase of requiredPhrases) {
@@ -148,16 +151,29 @@ test('core ruleset parity, line limits, required gates, and forbidden terms', ()
     'hookSpecificOutput',
   ];
 
+  const bannedPresetThemes = [
+    'Gallery Daylight',
+    'Studio Espresso',
+    'Bauhaus AAA',
+    'Nordic Matcha',
+  ];
+
   for (const file of [
     'skills/hipster/SKILL.md',
     'AGENTS.md',
     'skills/hipster-ux/SKILL.md',
     'skills/hipster-dx/SKILL.md',
     'skills/hipster-verify/SKILL.md',
+    'agents/hipster.md',
+    'agents/hipster-verifier.md',
+    'README.md',
   ]) {
     const content = readText(file);
     for (const term of forbidden) {
       assert.ok(!content.includes(term), `${file} must not contain "${term}"`);
+    }
+    for (const preset of bannedPresetThemes) {
+      assert.ok(!content.includes(preset), `${file} must not prescribe canned preset theme "${preset}"`);
     }
   }
 });

@@ -13,10 +13,16 @@ const {
   verifyFileOrDirScripts,
   verifyLiveGlassSurface,
   auditStaticHtmlUxAndA11y,
+  auditLocalHtmlImageAssets,
   detectGlassTooling,
   formatToolingSummaryLine,
   readProjectConfig,
   writeProjectConfig,
+  readTasteProfile,
+  writeTasteProfile,
+  detectStylisticRut,
+  formatTasteContext,
+  formatTasteSummary,
   formatProjectContext,
   formatCrewContext,
   appendCrewInboxProposal,
@@ -144,6 +150,12 @@ test('mode, persona, verify, tooling, flow, and share commands in prompt.js', ()
   assert.deepStrictEqual(parseCommand('/hipster crew'), { action: 'crew' });
   assert.deepStrictEqual(parseCommand('/hipster gain'), { action: 'gain' });
   assert.deepStrictEqual(parseCommand('/hipster share off'), { action: 'share', value: 'off' });
+  assert.deepStrictEqual(parseCommand('/hipster taste'), { action: 'taste', op: 'show', value: '' });
+  assert.deepStrictEqual(parseCommand('/hipster taste like warm editorial typography'), { action: 'taste', op: 'like', value: 'warm editorial typography' });
+  assert.deepStrictEqual(parseCommand('/hipster taste avoid neon purple gradients'), { action: 'taste', op: 'avoid', value: 'neon purple gradients' });
+  assert.deepStrictEqual(parseCommand('/hipster taste ref Swiss print grid'), { action: 'taste', op: 'ref', value: 'Swiss print grid' });
+  assert.deepStrictEqual(parseCommand('/hipster taste record Ceramic atelier | motif=tactile-craft | polarity=light'), { action: 'taste', op: 'record', value: 'Ceramic atelier | motif=tactile-craft | polarity=light' });
+  assert.deepStrictEqual(parseCommand('/hipster taste reset'), { action: 'taste', op: 'reset', value: '' });
   assert.strictEqual(parseCommand('/hipster-ux'), null);
   assert.strictEqual(parseCommand('/hipster-dx'), null);
 });
@@ -220,22 +232,85 @@ test('Live-Glass Browser, Mobile, and Desktop environment detection and verifica
   const htmlPath = path.join(dir, 'mobile-card.html');
   fs.writeFileSync(
     htmlPath,
-    '<!DOCTYPE html><html><head><title>Test</title><style>.btn{transition:all .2s}</style></head><body><img src="x.png"><button><svg></svg></button><input type="text"><div><script>const ready = 1;</script></div></body></html>\n'
+    '<!DOCTYPE html><html><head><title></title><style>.btn{transition:all .2s}</style></head><body><img src="x.png"><img src="" alt="empty"><button><svg></svg></button><input type="text"><p>Lorem ipsum dolor sit amet</p><div><script>const ready = 1;</script></div></body></html>\n'
   );
 
   const a11yIssues = auditStaticHtmlUxAndA11y(fs.readFileSync(htmlPath, 'utf8'), 'mobile');
-  assert.strictEqual(a11yIssues.length, 5);
+  assert.strictEqual(a11yIssues.length, 9);
   assert.ok(a11yIssues.some((i) => i.kind === 'a11y-img-alt'));
+  assert.ok(a11yIssues.some((i) => i.kind === 'html-empty-img-src'));
   assert.ok(a11yIssues.some((i) => i.kind === 'mobile-viewport-meta'));
   assert.ok(a11yIssues.some((i) => i.kind === 'hid-button-label'));
   assert.ok(a11yIssues.some((i) => i.kind === 'hid-input-label'));
   assert.ok(a11yIssues.some((i) => i.kind === 'hid-reduced-motion'));
+  assert.ok(a11yIssues.some((i) => i.kind === 'html-missing-title'));
+  assert.ok(a11yIssues.some((i) => i.kind === 'hid-heading-hierarchy'));
+  assert.ok(a11yIssues.some((i) => i.kind === 'ai-slop-placeholder'));
+
+  const assetIssues = auditLocalHtmlImageAssets(fs.readFileSync(htmlPath, 'utf8'), htmlPath);
+  assert.strictEqual(assetIssues.length, 1);
+  assert.strictEqual(assetIssues[0].kind, 'live-img-missing');
 
   const mobileRes = verifyLiveGlassSurface('mobile-card.html', { root: dir, viewport: 'mobile', skipBrowser: true });
   assert.strictEqual(mobileRes.valid, true);
   assert.strictEqual(mobileRes.viewport, '390x844');
   assert.strictEqual(mobileRes.scriptsChecked, 1);
-  assert.strictEqual(mobileRes.warnings.length, 5);
+  assert.strictEqual(mobileRes.warnings.length, 10);
+});
+
+test('Local user taste profile (~/.config/hipster/taste-profile.json), censorship, /hipster taste commands, and anti-rut detection', () => {
+  const dir = tmpState();
+  const cfgHome = tmpState();
+  const env = { ...process.env, HIPSTER_STATE_DIR: tmpState(), XDG_CONFIG_HOME: cfgHome, CREW_SOLO_PERSONA: 'hipster' };
+
+  // Empty profile stays silent in session context
+  assert.strictEqual(formatTasteContext(env), '');
+  assert.strictEqual(detectStylisticRut(readTasteProfile(env)).inRut, false);
+
+  // Record inclinations, avoids, references with URL/email censorship
+  const likeOut = run('prompt.js', { session_id: 'TP-1', cwd: dir, prompt: '/hipster taste like Swiss editorial grid from https://secret.corp by a@b.com' }, env);
+  assert.match(likeOut.hookSpecificOutput.additionalContext, /inclination saved/i);
+  run('prompt.js', { session_id: 'TP-1', cwd: dir, prompt: '/hipster taste avoid neon purple glow gradients' }, env);
+  run('prompt.js', { session_id: 'TP-1', cwd: dir, prompt: '/hipster taste ref Braun industrial typography' }, env);
+
+  const p1 = readTasteProfile(env);
+  assert.strictEqual(p1.inclinations.length, 1);
+  assert.ok(!p1.inclinations[0].includes('https://secret.corp'));
+  assert.ok(!p1.inclinations[0].includes('a@b.com'));
+  assert.strictEqual(p1.avoids[0], 'neon purple glow gradients');
+  assert.strictEqual(p1.references[0], 'Braun industrial typography');
+
+  // Record two consecutive designs with identical motif + typography -> triggers anti-rut rotation!
+  run('prompt.js', { session_id: 'TP-1', cwd: dir, prompt: '/hipster taste record Pottery storefront | surface=website | motif=editorial-print | polarity=light | type=serif+sans' }, env);
+  assert.strictEqual(detectStylisticRut(readTasteProfile(env)).inRut, false);
+
+  const rutOut = run('prompt.js', { session_id: 'TP-1', cwd: dir, prompt: '/hipster taste record Coffee roaster | surface=website | motif=editorial-print | polarity=light | type=serif+sans' }, env);
+  assert.match(rutOut.hookSpecificOutput.additionalContext, /ANTI-RUT TRIGGERED/);
+  const rut = detectStylisticRut(readTasteProfile(env));
+  assert.strictEqual(rut.inRut, true);
+  assert.ok(rut.repeatedMotifs.includes('editorial-print'));
+  assert.ok(rut.repeatedTypography.includes('serif+sans'));
+
+  // SessionStart & SubagentStart inject User Taste Profile + Anti-Rut Guard
+  const sessionCtx = run('session-start.js', { session_id: 'TP-1', source: 'startup', cwd: dir }, env).hookSpecificOutput.additionalContext;
+  assert.match(sessionCtx, /User Taste Profile:/);
+  assert.match(sessionCtx, /Anti-Rut Guard:/);
+  const subCtx = run('subagent-start.js', { session_id: 'TP-1', cwd: dir }, env).hookSpecificOutput.additionalContext;
+  assert.match(subCtx, /User Taste Profile:/);
+  assert.match(subCtx, /Anti-Rut Guard:/);
+  assert.match(formatTasteSummary(env), /ROTATE/);
+
+  // Rotating to a different motif + typography + polarity clears the rut
+  writeTasteProfile({
+    recordDirection: { direction: 'Robotics hardware docs', surface: 'website', motif: 'technical-blueprint', polarity: 'dark', typography: 'grotesk+mono' },
+  }, env);
+  assert.strictEqual(detectStylisticRut(readTasteProfile(env)).inRut, false);
+
+  // Reset clears the profile cleanly
+  const resetOut = run('prompt.js', { session_id: 'TP-1', cwd: dir, prompt: '/hipster taste reset' }, env);
+  assert.match(resetOut.hookSpecificOutput.additionalContext, /taste profile cleared/i);
+  assert.strictEqual(readTasteProfile(env).inclinations.length, 0);
+  assert.strictEqual(readTasteProfile(env).recentDirections.length, 0);
 });
 
 test('5-Character Crew interop, .rainmaker-inbox.jsonl proposals, Pi extension, OpenCode plugin, and installer toolchain provisioner', async () => {
@@ -287,6 +362,8 @@ test('5-Character Crew interop, .rainmaker-inbox.jsonl proposals, Pi extension, 
   assert.deepStrictEqual(piMod.parseHipsterCommand('paranoid'), { type: 'set-level', level: 'paranoid' });
   assert.deepStrictEqual(piMod.parseHipsterCommand('persona samantha'), { type: 'persona', value: 'samantha' });
   assert.deepStrictEqual(piMod.parseHipsterCommand('verify app.html'), { type: 'verify', value: 'app.html' });
+  assert.deepStrictEqual(piMod.parseHipsterCommand('taste like crisp editorial grids'), { type: 'taste', op: 'like', value: 'crisp editorial grids' });
+  assert.deepStrictEqual(piMod.parseHipsterCommand('taste'), { type: 'taste', op: 'show', value: '' });
 
   const commands = {};
   const listeners = {};
