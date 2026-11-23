@@ -701,8 +701,12 @@ function syncPersonaAssets(root = process.cwd(), persona = DEFAULT_PERSONA) {
     [`logo-${p}-dark.png`, 'logo-dark.png'],
     [`badge-${p}.png`, 'badge.png'],
     [`badge-${p}.svg`, 'badge.svg'],
+    [`badge-${p}-dark.png`, 'badge-dark.png'],
+    [`badge-${p}-dark.svg`, 'badge-dark.svg'],
     [`seal-${p}.png`, 'seal.png'],
     [`seal-${p}.svg`, 'seal.svg'],
+    [`seal-${p}-dark.png`, 'seal-dark.png'],
+    [`seal-${p}-dark.svg`, 'seal-dark.svg'],
   ];
   for (const [srcName, dstName] of pairs) {
     const s = path.join(assetsDir, srcName);

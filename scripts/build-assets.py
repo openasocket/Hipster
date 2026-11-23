@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Builds Hipster (Slick Sammy — Samuel [Option A] & Samantha [Option C]) production character cutouts,
-dual-persona hero composite, favicon.ico & application icon suite (.icns + PNGs), and GitHub repo/README
-badges & verification seals (both PNG and embedded-base64 SVG matching NeckBeard and RainMaker).
+Builds Hipster (Slick Sammy — Samuel [Option A] & Samantha [Option C]) multi-theme production assets:
+  - Gallery Daylight (Warm Editorial Light — default) & Studio Espresso (Warm Vinyl Dark) badges and seals
+  - Character cutouts (clean white & die-cut sticker), dual-persona hero composite,
+  - Multi-size favicon.ico & macOS .icns application icon suite (Warm Editorial Coin default + Dark & Craft options).
 
 Usage:
-  uv run --with pillow python3 scripts/build-assets.py [--persona samuel|samantha] [--badge 1|2|3] [--seal 1|2] [--icon 1|2|3]
+  uv run --with pillow python3 scripts/build-assets.py [--persona samuel|samantha] [--icon 1|2|3]
 """
 
 import argparse
@@ -50,12 +51,6 @@ def load_mono_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
 
 
 def extract_ink_and_sticker(src_path: Path, sticker_radius: int = 14) -> tuple[Image.Image, Image.Image, Image.Image]:
-    """
-    Takes a black-on-white character illustration and returns:
-      1. clean_white_bg (RGBA): Pure black ink on crisp #FFFFFF background, cropped tightly to head + splatters
-      2. transparent_ink (RGBA): Pure black ink on transparent background
-      3. sticker_dark (RGBA): Die-cut white sticker border around the character head (like NeckBeard's seal.png & badge.png)
-    """
     raw = Image.open(src_path).convert("L")
     lut = []
     for i in range(256):
@@ -107,7 +102,7 @@ def extract_ink_and_sticker(src_path: Path, sticker_radius: int = 14) -> tuple[I
     sticker_mask = sticker_mask.filter(ImageFilter.GaussianBlur(radius=1.8))
     sticker_mask = sticker_mask.point(lambda p: 255 if p > 90 else int(p * 2.5) if p > 20 else 0)
 
-    white_layer = Image.new("RGBA", (side, side), (244, 247, 245, 0))
+    white_layer = Image.new("RGBA", (side, side), (250, 246, 238, 0))
     white_layer.putalpha(sticker_mask)
     sticker_dark = Image.alpha_composite(white_layer, transparent_ink)
 
@@ -124,56 +119,60 @@ def png_to_data_uri(img_or_path) -> str:
     return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
-def build_badge_png(sticker_img: Image.Image, style: int = 1) -> Image.Image:
+def build_badge_png(sticker_img: Image.Image, theme: str = "gallery") -> Image.Image:
+    """
+    Renders a crisp 2x Retina (912x56 -> displays at 456x28) GitHub README badge PNG.
+      - 'gallery' (default): Gallery Daylight — Warm Editorial Alabaster/Cream (#FAF6EE / #F2ECE1), Espresso Ink, Terracotta, Cobalt, Sage
+      - 'espresso': Studio Espresso — Warm Vinyl Dark (#1B1613 / #241E1A), Parchment Ink, Sage, Sky Cobalt, Warm Amber
+      - 'bauhaus': Bauhaus AAA — Pure White & Heavy Black Border (#FFFFFF), Ultramarine, Vermilion, Forest
+    """
     W, H = 912, 56
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
+    divider_x = 228
+    title = "HIPSTER"
 
-    if style == 1:
-        bg_left = (11, 17, 14, 255)
-        bg_right = (17, 27, 22, 255)
-        border_col = (110, 231, 155, 220)
-        divider_x = 228
-        title = "HIPSTER"
-        dot_col = (239, 68, 68, 255)
+    if theme == "gallery":
+        bg_left = (242, 235, 223, 255)     # Warm editorial stone
+        bg_right = (250, 246, 238, 255)    # Gallery alabaster cream
+        border_col = (28, 25, 23, 235)     # Espresso ink border
+        title_col = (28, 25, 23, 255)
+        dot_col = (200, 75, 49, 255)       # Terracotta craft dot
         segments = [
-            ("✓ ", (34, 197, 94, 255)),
-            ("OBVIOUS (<5S)", (34, 197, 94, 255)),
-            (" · ", (120, 138, 128, 255)),
-            ("5 STATES", (56, 189, 248, 255)),
-            (" · ", (120, 138, 128, 255)),
-            ("LIVE-VERIFIED", (245, 158, 11, 255)),
+            ("✓ ", (31, 122, 83, 255)),
+            ("OBVIOUS (<5S)", (31, 122, 83, 255)),
+            (" · ", (140, 128, 114, 255)),
+            ("5 STATES", (29, 78, 216, 255)),
+            (" · ", (140, 128, 114, 255)),
+            ("LIVE-VERIFIED", (200, 75, 49, 255)),
         ]
-    elif style == 2:
-        bg_left = (14, 15, 22, 255)
-        bg_right = (20, 22, 32, 255)
-        border_col = (56, 189, 248, 230)
-        divider_x = 248
-        title = "SLICK SAMMY"
-        dot_col = (56, 189, 248, 255)
+    elif theme == "espresso":
+        bg_left = (24, 20, 18, 255)        # Studio espresso dark
+        bg_right = (34, 29, 26, 255)       # Warm vinyl charcoal
+        border_col = (217, 119, 6, 225)    # Warm amber border
+        title_col = (245, 239, 230, 255)
+        dot_col = (249, 115, 22, 255)
         segments = [
-            ("✓ ", (34, 197, 94, 255)),
-            ("0-CONFIG DX", (245, 158, 11, 255)),
-            (" · ", (120, 138, 128, 255)),
-            ("WCAG A11Y", (34, 197, 94, 255)),
-            (" · ", (120, 138, 128, 255)),
-            ("VM.SCRIPT + CDP", (56, 189, 248, 255)),
+            ("✓ ", (52, 211, 153, 255)),
+            ("OBVIOUS (<5S)", (52, 211, 153, 255)),
+            (" · ", (148, 136, 124, 255)),
+            ("5 STATES", (96, 165, 250, 255)),
+            (" · ", (148, 136, 124, 255)),
+            ("LIVE-VERIFIED", (251, 191, 36, 255)),
         ]
     else:
-        W = 780
-        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        bg_left = (14, 16, 12, 255)
-        bg_right = (22, 26, 18, 255)
-        border_col = (245, 158, 11, 220)
-        divider_x = 228
-        title = "HIPSTER"
-        dot_col = (34, 197, 94, 255)
+        bg_left = (245, 245, 242, 255)
+        bg_right = (255, 255, 255, 255)
+        border_col = (17, 17, 17, 255)
+        title_col = (17, 17, 17, 255)
+        dot_col = (217, 43, 43, 255)
         segments = [
-            ("✓ ", (34, 197, 94, 255)),
-            ("LIVE-GLASS VERIFIED", (56, 189, 248, 255)),
-            ("  ·  ", (120, 138, 128, 255)),
-            ("ZERO FRICTION", (245, 158, 11, 255)),
+            ("✓ ", (17, 94, 58, 255)),
+            ("OBVIOUS (<5S)", (17, 94, 58, 255)),
+            (" · ", (110, 110, 110, 255)),
+            ("5 STATES", (0, 56, 168, 255)),
+            (" · ", (110, 110, 110, 255)),
+            ("LIVE-VERIFIED", (185, 28, 28, 255)),
         ]
 
     draw.rounded_rectangle([1, 1, W - 2, H - 2], radius=12, fill=bg_right, outline=border_col, width=2)
@@ -193,7 +192,7 @@ def build_badge_png(sticker_img: Image.Image, style: int = 1) -> Image.Image:
     font_title = load_mono_font(22, bold=True)
     font_seg = load_mono_font(20, bold=True)
 
-    draw.text((70, 16), title, fill=(240, 246, 242, 255), font=font_title)
+    draw.text((70, 16), title, fill=title_col, font=font_title)
 
     cx = divider_x + 20
     for text, col in segments:
@@ -215,50 +214,63 @@ def wrap_svg_with_png(png_img: Image.Image, width: int, height: int, title: str,
     )
 
 
-def build_seal_png(sticker_img: Image.Image, style: int = 1) -> Image.Image:
+def build_seal_png(sticker_img: Image.Image, theme: str = "gallery") -> Image.Image:
+    """
+    Renders a crisp 2x Retina (660x316 -> displays at 380x182 in SVG) verification seal card.
+      - 'gallery' (default): Gallery Daylight — Warm Editorial Cream card, Espresso Ink, Terracotta & Cobalt accents
+      - 'espresso': Studio Espresso — Warm Vinyl Dark card, Parchment Ink, Amber & Sage accents
+    """
     W, H = 660, 316
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    if style == 1:
-        outer_border = (34, 197, 94, 255)
-        inner_border = (245, 158, 11, 140)
-        header_bg = (19, 34, 26, 255)
-        header_col = (34, 197, 94, 255)
-        header_text = "★   POLISHED & LIVE-VERIFIED WITH HIPSTER   ★"
-        dot_col = (239, 68, 68, 255)
-        headline = "SLICK-SAMMY LIVE-GLASS VERIFIED"
-        checks = [
-            "✓ 5-Second Hierarchy: primary state & action unmistakable",
-            "✓ All 5 UI States: empty, loading, partial, populated, error",
-            "✓ Zero Dead Truncation: 1-click inline ▸/▾ drawer expansion",
-            "✓ Real Glass Proof: vm.Script + Headless CDP + CLI verified",
-        ]
-        pill_text = "VERIFIED: OBVIOUS   ·   POLISHED   ·   LIVE-GLASS"
-        pill_col = (245, 158, 11, 255)
-        footer_left = "hipster / slick-sammy"
-        footer_right = "·  Rendered and proven on the real glass before shipping"
-    else:
-        outer_border = (56, 189, 248, 255)
-        inner_border = (34, 197, 94, 140)
-        header_bg = (14, 24, 34, 255)
-        header_col = (56, 189, 248, 255)
-        header_text = "★   SLICK SAMMY · 5-CHARACTER CREW UX/DX VERIFIER   ★"
-        dot_col = (34, 197, 94, 255)
-        headline = "BROWSER · MOBILE · DESKTOP · CLI PROVEN"
-        checks = [
-            "✓ Single-Owner Store: .hipster.json PreToolUse script guarded",
-            "✓ Browser & Mobile CDP: 1440x900 + 390x844 touch & a11y proven",
-            "✓ Zero-Config DX: 1-command 8-harness installer & human copy",
-            "✓ Crew Signoff: [HIPSTER-VERIFIED] liveProofs recorded",
-        ]
-        pill_text = "LIVE-GLASS: 5 STATES   ·   WCAG A11Y   ·   0 JARGON"
-        pill_col = (34, 197, 94, 255)
-        footer_left = "openasocket/Hipster"
-        footer_right = "·  Where NeckBeard guards the code, Sammy guards the glass"
+    header_text = "★   POLISHED & LIVE-VERIFIED WITH HIPSTER   ★"
+    headline = "SLICK-SAMMY LIVE-GLASS VERIFIED"
+    checks = [
+        "✓ 5-Second Hierarchy: primary state & action unmistakable",
+        "✓ All 5 UI States: empty, loading, partial, populated, error",
+        "✓ Multi-Theme & A11y: Gallery, Espresso, Bauhaus & Matcha",
+        "✓ Real Glass Proof: vm.Script + Headless CDP + CLI verified",
+    ]
+    pill_text = "VERIFIED: OBVIOUS   ·   POLISHED   ·   LIVE-GLASS"
+    footer_left = "hipster / slick-sammy"
+    footer_right = "·  Rendered and proven across themes before shipping"
 
-    draw.rounded_rectangle([2, 2, W - 3, H - 3], radius=24, fill=(10, 15, 12, 255), outline=outer_border, width=3)
-    draw.rounded_rectangle([8, 8, W - 9, H - 9], radius=20, fill=(13, 19, 16, 255), outline=inner_border, width=1)
+    if theme == "gallery":
+        card_outer_bg = (250, 246, 238, 255)   # Warm Alabaster
+        card_inner_bg = (244, 239, 229, 255)   # Editorial Cream
+        outer_border = (28, 25, 23, 255)       # Espresso Ink
+        inner_border = (200, 75, 49, 150)      # Terracotta inner line
+        header_bg = (232, 224, 210, 255)       # Warm Stone header
+        header_col = (28, 25, 23, 255)
+        dot_col = (200, 75, 49, 255)           # Terracotta dot
+        head_col = (28, 25, 23, 255)
+        check_mark_col = (31, 122, 83, 255)    # Botanical Sage
+        check_text_col = (55, 48, 43, 255)
+        pill_bg = (250, 244, 234, 255)
+        pill_col = (200, 75, 49, 255)
+        divider_col = (200, 190, 175, 255)
+        foot_left_col = (29, 78, 216, 255)     # Editorial Cobalt
+        foot_right_col = (105, 95, 86, 255)
+    else:
+        card_outer_bg = (24, 20, 18, 255)      # Studio Espresso
+        card_inner_bg = (31, 26, 23, 255)
+        outer_border = (217, 119, 6, 255)      # Warm Amber
+        inner_border = (52, 211, 153, 130)
+        header_bg = (42, 34, 29, 255)
+        header_col = (251, 191, 36, 255)
+        dot_col = (249, 115, 22, 255)
+        head_col = (245, 239, 230, 255)
+        check_mark_col = (52, 211, 153, 255)
+        check_text_col = (214, 205, 194, 255)
+        pill_bg = (38, 31, 24, 255)
+        pill_col = (251, 191, 36, 255)
+        divider_col = (75, 64, 56, 255)
+        foot_left_col = (96, 165, 250, 255)
+        foot_right_col = (156, 144, 134, 255)
+
+    draw.rounded_rectangle([2, 2, W - 3, H - 3], radius=24, fill=card_outer_bg, outline=outer_border, width=3)
+    draw.rounded_rectangle([8, 8, W - 9, H - 9], radius=20, fill=card_inner_bg, outline=inner_border, width=1)
 
     draw.rounded_rectangle([14, 14, W - 15, 56], radius=14, fill=header_bg)
     f_header = load_mono_font(16, bold=True)
@@ -276,27 +288,32 @@ def build_seal_png(sticker_img: Image.Image, style: int = 1) -> Image.Image:
     img.alpha_composite(char_resized, (16, 74))
 
     rx = 184
-    draw.text((rx, 72), headline, fill=(240, 246, 242, 255), font=f_head)
+    draw.text((rx, 72), headline, fill=head_col, font=f_head)
 
     cy = 106
     for line in checks:
-        draw.text((rx, cy), line[:1], fill=outer_border, font=f_check)
-        draw.text((rx + 14, cy), line[1:], fill=(196, 212, 202, 255), font=f_check)
+        draw.text((rx, cy), line[:1], fill=check_mark_col, font=f_check)
+        draw.text((rx + 14, cy), line[1:], fill=check_text_col, font=f_check)
         cy += 25
 
     pill_box = [rx, 212, W - 24, 250]
-    draw.rounded_rectangle(pill_box, radius=10, fill=(22, 24, 15, 255), outline=pill_col, width=2)
+    draw.rounded_rectangle(pill_box, radius=10, fill=pill_bg, outline=pill_col, width=2)
     draw.text((rx + 14, 224), pill_text, fill=pill_col, font=f_pill)
 
-    draw.line([(24, 270), (W - 24, 270)], fill=(34, 197, 94, 90), width=1)
-    draw.text((24, 283), footer_left, fill=(56, 189, 248, 255), font=f_foot_b)
+    draw.line([(24, 270), (W - 24, 270)], fill=divider_col, width=1)
+    draw.text((24, 283), footer_left, fill=foot_left_col, font=f_foot_b)
     fb = draw.textbbox((24, 283), footer_left, font=f_foot_b)
-    draw.text((fb[2] + 8, 284), footer_right, fill=(138, 154, 144, 255), font=f_foot)
+    draw.text((fb[2] + 8, 284), footer_right, fill=foot_right_col, font=f_foot)
 
     return img
 
 
 def build_app_icon(clean_white: Image.Image, sticker_dark: Image.Image, style: int = 1, size: int = 1024) -> Image.Image:
+    """
+    Style 1 (Default): Gallery Daylight Editorial Squircle (Warm Cream #FAF6EE, Espresso Ink border, Terracotta craft badge dot)
+    Style 2: Studio Espresso Dark Squircle (Warm Vinyl Dark #1B1613, Amber ring, sticker character)
+    Style 3: Bauhaus Cobalt & Vermilion Squircle
+    """
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     pad = int(size * 0.04)
@@ -304,41 +321,37 @@ def build_app_icon(clean_white: Image.Image, sticker_dark: Image.Image, style: i
     bw = max(4, int(size * 0.028))
 
     if style == 1:
-        draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=rad, fill=(11, 17, 14, 255), outline=(34, 197, 94, 255), width=bw)
+        draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=rad, fill=(250, 246, 238, 255), outline=(28, 25, 23, 255), width=bw)
         inner_pad = int(size * 0.08)
         char_sz = size - inner_pad * 2
         ch = sticker_dark.resize((char_sz, char_sz), Image.Resampling.LANCZOS)
         img.alpha_composite(ch, (inner_pad, inner_pad))
         dot_r = int(size * 0.075)
         cx, cy = int(size * 0.80), int(size * 0.80)
-        draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=(239, 68, 68, 255), outline=(11, 17, 14, 255), width=max(2, bw // 2))
+        draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=(200, 75, 49, 255), outline=(250, 246, 238, 255), width=max(2, bw // 2))
     elif style == 2:
-        mask = Image.new("L", (size, size), 0)
-        mdraw = ImageDraw.Draw(mask)
-        mdraw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=rad, fill=255)
-        cw = clean_white.resize((size, size), Image.Resampling.LANCZOS)
-        img.paste(cw, (0, 0), mask)
-        draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=rad, outline=(17, 24, 20, 255), width=bw)
-    else:
-        draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=rad, fill=(13, 16, 22, 255), outline=(56, 189, 248, 255), width=bw)
-        p2 = pad + int(size * 0.035)
-        draw.rounded_rectangle([p2, p2, size - p2, size - p2], radius=int(rad * 0.88), outline=(245, 158, 11, 190), width=max(2, bw // 2))
-        inner_pad = int(size * 0.09)
+        draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=rad, fill=(24, 20, 18, 255), outline=(217, 119, 6, 255), width=bw)
+        inner_pad = int(size * 0.08)
         char_sz = size - inner_pad * 2
         ch = sticker_dark.resize((char_sz, char_sz), Image.Resampling.LANCZOS)
         img.alpha_composite(ch, (inner_pad, inner_pad))
         dot_r = int(size * 0.075)
         cx, cy = int(size * 0.80), int(size * 0.80)
-        draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=(245, 158, 11, 255), outline=(13, 16, 22, 255), width=max(2, bw // 2))
+        draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=(52, 211, 153, 255), outline=(24, 20, 18, 255), width=max(2, bw // 2))
+    else:
+        draw.rounded_rectangle([pad, pad, size - pad, size - pad], radius=rad, fill=(255, 255, 255, 255), outline=(0, 56, 168, 255), width=bw)
+        inner_pad = int(size * 0.08)
+        char_sz = size - inner_pad * 2
+        ch = sticker_dark.resize((char_sz, char_sz), Image.Resampling.LANCZOS)
+        img.alpha_composite(ch, (inner_pad, inner_pad))
+        dot_r = int(size * 0.075)
+        cx, cy = int(size * 0.80), int(size * 0.80)
+        draw.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=(217, 43, 43, 255), outline=(255, 255, 255, 255), width=max(2, bw // 2))
 
     return img
 
 
 def build_dual_hero_png(samuel_white: Image.Image, samantha_white: Image.Image) -> Image.Image:
-    """
-    Builds a crisp white-background side-by-side character hero banner featuring
-    Samuel (Option A) and Samantha (Option C) with zero background clutter.
-    """
     h_size = 520
     gap = 40
     W = h_size * 2 + gap
@@ -407,9 +420,7 @@ def export_icon_suite(master_icon: Image.Image, out_dir: Path, root_favicon_path
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--persona", choices=["samuel", "samantha"], default="samuel", help="Active persona to promote to default assets/hero.png & favicon.ico")
-    parser.add_argument("--badge", type=int, choices=[1, 2, 3], default=1, help="Badge style to promote to assets/badge.{png,svg}")
-    parser.add_argument("--seal", type=int, choices=[1, 2], default=1, help="Seal style to promote to assets/seal.{png,svg}")
-    parser.add_argument("--icon", type=int, choices=[1, 2, 3], default=1, help="Icon style to promote to favicon.ico & assets/icons/")
+    parser.add_argument("--icon", type=int, choices=[1, 2, 3], default=1, help="Icon style (1=Gallery Daylight, 2=Studio Espresso, 3=Bauhaus AAA)")
     args = parser.parse_args()
 
     ASSETS.mkdir(parents=True, exist_ok=True)
@@ -423,18 +434,29 @@ def main():
         clean_white, transparent_ink, sticker_dark = extract_ink_and_sticker(path)
         personas[p_name] = (label, clean_white, transparent_ink, sticker_dark)
 
-        # Save dedicated per-persona assets in assets/ so /hipster persona samuel|samantha can switch instantly
         clean_white.save(ASSETS / f"hero-{p_name}.png")
         clean_white.save(ASSETS / f"logo-{p_name}.png")
         sticker_dark.save(ASSETS / f"logo-{p_name}-dark.png")
 
-        b_png = build_badge_png(sticker_dark, style=args.badge)
-        b_png.save(ASSETS / f"badge-{p_name}.png")
-        svg_w = 390 if args.badge == 3 else 456
+        # Gallery Daylight (default light) & Studio Espresso (adaptive dark) badges
+        b_light = build_badge_png(sticker_dark, theme="gallery")
+        b_dark = build_badge_png(sticker_dark, theme="espresso")
+        b_light.save(ASSETS / f"badge-{p_name}.png")
+        b_dark.save(ASSETS / f"badge-{p_name}-dark.png")
         (ASSETS / f"badge-{p_name}.svg").write_text(
             wrap_svg_with_png(
-                b_png,
-                svg_w,
+                b_light,
+                456,
+                28,
+                "Hipster Verified — Obvious (<5s) · Polished (5 States) · Live-Verified",
+                "Hipster Verified: Obvious, Polished, Live-Verified",
+            ),
+            encoding="utf-8",
+        )
+        (ASSETS / f"badge-{p_name}-dark.svg").write_text(
+            wrap_svg_with_png(
+                b_dark,
+                456,
                 28,
                 "Hipster Verified — Obvious (<5s) · Polished (5 States) · Live-Verified",
                 "Hipster Verified: Obvious, Polished, Live-Verified",
@@ -442,11 +464,24 @@ def main():
             encoding="utf-8",
         )
 
-        s_png = build_seal_png(sticker_dark, style=args.seal)
-        s_png.save(ASSETS / f"seal-{p_name}.png")
+        # Gallery Daylight (default light) & Studio Espresso (adaptive dark) seals
+        s_light = build_seal_png(sticker_dark, theme="gallery")
+        s_dark = build_seal_png(sticker_dark, theme="espresso")
+        s_light.save(ASSETS / f"seal-{p_name}.png")
+        s_dark.save(ASSETS / f"seal-{p_name}-dark.png")
         (ASSETS / f"seal-{p_name}.svg").write_text(
             wrap_svg_with_png(
-                s_png,
+                s_light,
+                380,
+                182,
+                "Polished & Live-Verified with Hipster — Slick Sammy Verified",
+                "Polished and Live-Verified with Hipster: Obvious, Polished, Live-Verified",
+            ),
+            encoding="utf-8",
+        )
+        (ASSETS / f"seal-{p_name}-dark.svg").write_text(
+            wrap_svg_with_png(
+                s_dark,
                 380,
                 182,
                 "Polished & Live-Verified with Hipster — Slick Sammy Verified",
@@ -463,24 +498,26 @@ def main():
             sizes=[(16, 16), (32, 32), (48, 48), (64, 64)],
         )
 
-    # Build dual-persona hero composite (Samuel + Samantha side-by-side)
     dual_hero = build_dual_hero_png(personas["samuel"][1], personas["samantha"][1])
     dual_hero.save(ASSETS / "hero-dual.png")
 
-    # Promote active persona to default assets/hero.png, logo.png, badge.{png,svg}, seal.{png,svg}, and favicon.ico
     active = args.persona
     shutil.copyfile(ASSETS / f"hero-{active}.png", ASSETS / "hero.png")
     shutil.copyfile(ASSETS / f"logo-{active}.png", ASSETS / "logo.png")
     shutil.copyfile(ASSETS / f"logo-{active}-dark.png", ASSETS / "logo-dark.png")
     shutil.copyfile(ASSETS / f"badge-{active}.png", ASSETS / "badge.png")
     shutil.copyfile(ASSETS / f"badge-{active}.svg", ASSETS / "badge.svg")
+    shutil.copyfile(ASSETS / f"badge-{active}-dark.png", ASSETS / "badge-dark.png")
+    shutil.copyfile(ASSETS / f"badge-{active}-dark.svg", ASSETS / "badge-dark.svg")
     shutil.copyfile(ASSETS / f"seal-{active}.png", ASSETS / "seal.png")
     shutil.copyfile(ASSETS / f"seal-{active}.svg", ASSETS / "seal.svg")
+    shutil.copyfile(ASSETS / f"seal-{active}-dark.png", ASSETS / "seal-dark.png")
+    shutil.copyfile(ASSETS / f"seal-{active}-dark.svg", ASSETS / "seal-dark.svg")
 
     _, act_white, _, act_sticker = personas[active]
     master_icon = build_app_icon(act_white, act_sticker, style=args.icon, size=1024)
     export_icon_suite(master_icon, ICONS_DIR, ROOT / "favicon.ico")
-    print(f"Built Samuel (A) & Samantha (C) assets and promoted active persona='{active}', badge={args.badge}, seal={args.seal}, icon={args.icon}")
+    print(f"Built multi-theme (Gallery Daylight + Studio Espresso) assets for Samuel (A) & Samantha (C); active='{active}'")
 
 
 if __name__ == "__main__":
