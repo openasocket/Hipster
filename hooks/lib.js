@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createHash } = require('crypto');
+const { detectCrewEnsemble, formatEnsembleRules } = require('./ensemble');
 
 const LEVELS = ['lite', 'full', 'paranoid'];
 const DEFAULT_LEVEL = 'full';
@@ -203,4 +204,6 @@ module.exports = {
   emitContext,
   emitDeny,
   rules,
+  detectCrewEnsemble,
+  formatEnsembleRules,
 };
