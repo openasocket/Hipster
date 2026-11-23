@@ -220,19 +220,22 @@ test('Live-Glass Browser, Mobile, and Desktop environment detection and verifica
   const htmlPath = path.join(dir, 'mobile-card.html');
   fs.writeFileSync(
     htmlPath,
-    '<!DOCTYPE html><html><head><title>Test</title></head><body><img src="x.png"><div><script>const ready = 1;</script></div></body></html>\n'
+    '<!DOCTYPE html><html><head><title>Test</title><style>.btn{transition:all .2s}</style></head><body><img src="x.png"><button><svg></svg></button><input type="text"><div><script>const ready = 1;</script></div></body></html>\n'
   );
 
   const a11yIssues = auditStaticHtmlUxAndA11y(fs.readFileSync(htmlPath, 'utf8'), 'mobile');
-  assert.strictEqual(a11yIssues.length, 2);
+  assert.strictEqual(a11yIssues.length, 5);
   assert.ok(a11yIssues.some((i) => i.kind === 'a11y-img-alt'));
   assert.ok(a11yIssues.some((i) => i.kind === 'mobile-viewport-meta'));
+  assert.ok(a11yIssues.some((i) => i.kind === 'hid-button-label'));
+  assert.ok(a11yIssues.some((i) => i.kind === 'hid-input-label'));
+  assert.ok(a11yIssues.some((i) => i.kind === 'hid-reduced-motion'));
 
   const mobileRes = verifyLiveGlassSurface('mobile-card.html', { root: dir, viewport: 'mobile', skipBrowser: true });
   assert.strictEqual(mobileRes.valid, true);
   assert.strictEqual(mobileRes.viewport, '390x844');
   assert.strictEqual(mobileRes.scriptsChecked, 1);
-  assert.strictEqual(mobileRes.warnings.length, 2);
+  assert.strictEqual(mobileRes.warnings.length, 5);
 });
 
 test('5-Character Crew interop, .rainmaker-inbox.jsonl proposals, Pi extension, OpenCode plugin, and installer toolchain provisioner', async () => {

@@ -490,6 +490,40 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
     issues.push({ kind: 'mobile-viewport-meta', line: 1, message: 'HTML <head> missing <meta name="viewport" content="width=device-width, initial-scale=1">' });
   }
 
+  // 3. HID Recognition Over Recall & Screen-Reader Check: icon-only <button> without text or aria-label/title
+  const btnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
+  while ((m = btnRe.exec(html)) !== null) {
+    const attrs = m[1] || '';
+    const innerText = String(m[2] || '').replace(/<[^>]+>/g, '').trim();
+    if (!innerText && !/\b(?:aria-label|aria-labelledby|title)\s*=/i.test(attrs)) {
+      const line = html.slice(0, m.index).split('\n').length;
+      issues.push({ kind: 'hid-button-label', line, message: 'Icon-only <button> missing accessible label (aria-label or title)' });
+    }
+  }
+
+  // 4. HID Form Ergonomics: interactive <input> missing accessible label (aria-label, aria-labelledby, title, or <label for>)
+  const labelFors = new Set();
+  const labelForRe = /<label\b[^>]*\bfor\s*=\s*["']([^"']+)["']/gi;
+  while ((m = labelForRe.exec(html)) !== null) labelFors.add(m[1]);
+  const inputRe = /<input\b([^>]*)>/gi;
+  while ((m = inputRe.exec(html)) !== null) {
+    const attrs = m[1] || '';
+    const typeMatch = /\btype\s*=\s*["']([^"']+)["']/i.exec(attrs);
+    const inputType = typeMatch ? typeMatch[1].toLowerCase() : 'text';
+    if (['hidden', 'submit', 'button', 'reset', 'image'].includes(inputType)) continue;
+    const idMatch = /\bid\s*=\s*["']([^"']+)["']/i.exec(attrs);
+    const hasForLabel = idMatch && labelFors.has(idMatch[1]);
+    if (!hasForLabel && !/\b(?:aria-label|aria-labelledby|title)\s*=/i.test(attrs)) {
+      const line = html.slice(0, m.index).split('\n').length;
+      issues.push({ kind: 'hid-input-label', line, message: `<input type="${inputType}"> missing <label for> or aria-label` });
+    }
+  }
+
+  // 5. HID Motion Comfort: CSS animations/transitions without prefers-reduced-motion media query
+  if (/(?:@keyframes\b|\banimation\s*:|\btransition\s*:)/i.test(html) && !/prefers-reduced-motion/i.test(html)) {
+    issues.push({ kind: 'hid-reduced-motion', line: 1, message: 'CSS defines animations/transitions without a @media (prefers-reduced-motion: reduce) fallback' });
+  }
+
   return issues;
 }
 
