@@ -14,14 +14,14 @@ Audit or refine CLI entry points, installer scripts, error messages, and documen
 
 ## Steps
 
-1. **Zero-Config & 1-Command Onboarding.**
+1. **Zero-Config & 1-Command Onboarding (Hick's Law).**
    - Verify a new developer can install, sync, and run the tool in a single command (`node scripts/install-all.js` or `npm test`) with smart defaults and zero mandatory flags.
    - Delete redundant flags, prompts, or manual config ceremony wherever environment auto-discovery can infer the answer.
-2. **Actionable Human Error & Status Copy.**
-   - Audit every user-facing error message, warning, and status line.
+2. **Actionable Human Error Copy & Error Prevention.**
+   - Audit every user-facing error message, warning, and status line; prevent invalid invocations upfront with safe defaults and `--dry-run` previews.
    - Replace cryptic system jargon, raw stack traces, internal variable names, or meaningless `"unset"` labels with: **(a) what happened** and **(b) the exact 1-line command or action to fix it**.
-3. **CLI Help, Completion & Output Hierarchy.**
-   - Ensure `--help`, `--dry-run`, `--json`, and status tables align cleanly, use scannable symbols (`✓`, `○`, `⚠`), and respect non-interactive pipes.
+3. **CLI Help, Completion & Output Hierarchy (Recognition Over Recall).**
+   - Ensure `--help`, `--dry-run`, `--json`, and status tables align cleanly, chunk options into scannable groups (`✓`, `○`, `⚠`), show defaults/examples inline, and respect non-interactive pipes.
 4. **Documentation Truth Parity.**
    - Cross-check `README.md`, `SPEC.md`, `AGENTS.md`, and inline `--help` strings against the real code and `package.json` scripts so every documented command, flag, and file path works verbatim when copy-pasted.
 

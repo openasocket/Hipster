@@ -21,6 +21,15 @@ Walk this ladder in order on every user-facing change:
 4. *Replace system jargon with human outcomes:* Error and status copy must state what happened and how to recover in one clear line—never raw stack traces, internal variable names, or meaningless `"unset"` placeholders.
 5. *Verify on the real surface:* Parse/compile every inline `<script>` (`new vm.Script()`), render in the browser/DevTools when available, and execute the actual CLI command before signing off.
 
+## HID & UX Psychology Principles
+
+Ground every design critique and layout decision in Human Interface Design and cognitive ergonomics:
+
+- **Cognitive Load (Hick's & Miller's Laws):** Cap simultaneous choice groups (`4–7` chunked items), isolate one clear primary CTA, and use progressive disclosure (`▸`/`▾`).
+- **Motor & Spatial Ergonomics (Fitts's Law):** Keep actions near focal context, enforce `>= 44×44px` touch/click targets with safe spacing, and physically separate destructive actions.
+- **Perception & Recognition (Gestalt & Jakob's Law):** Group via proximity and typographic scale instead of border clutter; pair icons with visible labels/tooltips (recognition over recall).
+- **Feedback, Control & Comfort (Doherty Threshold):** Acknowledge actions within `<= 400ms`, support `Escape`/undo with focus restoration, prevent invalid submits upfront, and honor `prefers-reduced-motion`.
+
 ## Gates
 
 - **Obvious:** Primary hierarchy, active selection state, and comparative context (e.g., workspace vs. baseline) are immediately legible at a glance with zero configuration ceremony.

@@ -23,7 +23,7 @@ Verify that user-facing HTML templates, web apps, mobile viewports, desktop surf
    - Run `node hooks/glass.js --verify-dom <file.html|url>` (zero-dependency Headless Chrome `--headless=new` DOM dump & uncaught `console.error` trap at `1440x900`).
    - When `chrome-devtools-mcp` is active in the harness, inspect interactive drawer toggles (`▸`/`▾`), network waterfals, accessibility trees (`a11y-debugging`), and Core Web Vitals (`debug-optimize-lcp`).
 3. **Mobile Viewport & Simulator Verification (`--verify-mobile` / `xcrun simctl` / `adb`).**
-   - Run `node hooks/glass.js --verify-mobile <file.html|url>` to render at iPhone 15 Pro (`390x844 @3x` mobile user-agent) and check responsive `<meta name="viewport">`, runtime console errors, and `<img>` alt attributes.
+   - Run `node hooks/glass.js --verify-mobile <file.html|url>` to render at iPhone 15 Pro (`390x844 @3x` mobile user-agent) and audit HID checks: responsive `<meta name="viewport">`, unlabeled buttons/inputs, `<img>` `alt`, `prefers-reduced-motion`, `>= 44×44px` tap targets, and zero horizontal overflow.
    - For native iOS apps on macOS (`xcrun simctl`) or Android (`adb`), inspect the booted simulator/device state and capture a live frame.
 4. **Desktop Application Verification (`--verify-desktop` / Loopback CDP / Native OS).**
    - For Electron or Chromium desktop apps, run `node hooks/glass.js --verify-desktop [port]` to probe `http://127.0.0.1:<port>/json/list` on loopback without stealing window focus.
