@@ -9,7 +9,8 @@
 //    - Enforces all §4.5 anti-hijack invariants on load:
 //        * rejects symlinks (lstatSync().isSymbolicLink()), non-regular files, and files > 32768 bytes
 //        * rejects invalid JSON, raw secrets/URLs/IPs/emails/absolute local paths
-//        * rejects invalid id (!/^[a-z][a-z0-9-]{1,47}$/) and storeFile !== "." + id + ".json"
+//        * rejects invalid id (!/^[a-z][a-z0-9-]{1,47}$/), reserved platform IDs (RESERVED_PERSONA_IDS),
+//          and storeFile === ".crew.json" or storeFile !== "." + id + ".json"
 //        * clamps any non-core/unsigned descriptor (kind !== "universal" or id not in official 13 core IDs)
 //          whose pipelinePriority < 200 to 200 (cannot hijack Ensemble leadership)
 //    - Sorts all peers deterministically by (pipelinePriority ASC, id ASC).
@@ -24,6 +25,7 @@ const path = require('path');
 const MAX_DESCRIPTOR_BYTES = 32768;
 const PERSONA_ID_RE = /^[a-z][a-z0-9-]{1,47}$/;
 const MIN_NON_CORE_PRIORITY = 200;
+const RESERVED_PERSONA_IDS = Object.freeze(new Set(['crew', 'ai-audit', 'maestro', 'all', 'coordinator']));
 
 const DESCRIPTOR_SENSITIVE_RE = /(?:-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|\b(?:https?|wss?|ftps?|sftp|ssh|file):\/\/\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\w.+-]+@[\w-]+\.[\w.-]+\b|\b[\w-]+(?:\.[\w-]+)*\.(?:internal|corp|local|lan|amazonaws\.com|rds\.amazonaws\.com|svc\.cluster\.local)\b|(?<![A-Za-z0-9_.-])\/{1,}(?:Users|home|private|var\/folders|root|Volumes|etc|tmp)\/[^\s"'<>]+|(?<![A-Za-z0-9_])[A-Za-z]:(?:\\|\/)[^\s"'<>]+|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|xox[abpors]-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35})\b)/i;
 
@@ -204,12 +206,15 @@ function validatePersonaDescriptor(raw, opts = {}) {
   if (!PERSONA_ID_RE.test(id)) {
     return { valid: false, reason: `invalid persona id "${id}" (must match ${PERSONA_ID_RE})` };
   }
+  if (RESERVED_PERSONA_IDS.has(id)) {
+    return { valid: false, reason: `reserved persona id "${id}" cannot be registered` };
+  }
 
   const expectedStoreFile = `.${id}.json`;
-  if (typeof raw.storeFile !== 'string' || raw.storeFile !== expectedStoreFile) {
+  if (typeof raw.storeFile !== 'string' || raw.storeFile === '.crew.json' || raw.storeFile !== expectedStoreFile) {
     return {
       valid: false,
-      reason: `storeFile "${String(raw.storeFile)}" must strictly equal "${expectedStoreFile}"`,
+      reason: `storeFile "${String(raw.storeFile)}" must strictly equal "${expectedStoreFile}" and cannot target ".crew.json"`,
     };
   }
 
@@ -555,6 +560,7 @@ module.exports = {
   MAX_DESCRIPTOR_BYTES,
   PERSONA_ID_RE,
   MIN_NON_CORE_PRIORITY,
+  RESERVED_PERSONA_IDS,
   CORE_PERSONA_DEFAULTS,
   CORE_PERSONA_IDS,
   CREW_PIPELINE_ORDER,
