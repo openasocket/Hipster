@@ -51,9 +51,9 @@ const SYNC_ITEMS = [
 
 function readCurrentVersion() {
   try {
-    return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '0.2.0';
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version || '0.2.1';
   } catch {
-    return '0.2.0';
+    return '0.2.1';
   }
 }
 
