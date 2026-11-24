@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "hipster",
+  "handle": "Hipster",
+  "version": "0.2.0",
+  "kind": "universal",
+  "squad": "build",
+  "pipelinePriority": 50,
+  "storeFile": ".hipster.json",
+  "wireEnvelope": "[HIPSTER-VERIFIED]",
+  "alterEgos": [
+    { "id": "samuel", "name": "Slick Samuel" },
+    { "id": "samantha", "name": "Slick Samantha" }
+  ],
+  "themePosture": "multi-theme",
+  "gates": ["Obvious", "Polished", "Live-Verified"],
+  "pushbackDomain": "AI-slop layouts, missing interaction states, unverified glass claims, brand drift, broken inline scripts",
+  "skills": [
+    "hipster",
+    "hipster-ux",
+    "hipster-dx",
+    "hipster-verify",
+    "hipster-gain",
+    "hipster-memory"
+  ],
+  "memoryNamespace": "memory/agents/hipster",
+  "enclaveAware": true,
+  "installerScript": "scripts/install-all.js"
+}

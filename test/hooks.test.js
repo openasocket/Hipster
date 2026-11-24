@@ -120,10 +120,11 @@ test('PreToolUse guard blocks secrets, VIBES .ai-audit tampering, and paranoid s
   assert.match(reason, /GitHub token/);
   assert.ok(!reason.includes(GH));
 
-  // VIBES immutable provenance protection
+  // VIBES immutable provenance protection (ALL paths under .ai-audit/**)
   assert.match(check('Write', { file_path: '.ai-audit/manifest.json', content: '{}' }, 'full'), /VIBES/);
   assert.match(check('Bash', { command: 'rm -f .ai-audit/iocs.d/../manifest.json' }, 'full'), /VIBES/);
-  assert.strictEqual(check('Write', { file_path: '.ai-audit/config.json', content: '{}' }, 'paranoid'), null);
+  assert.match(check('Write', { file_path: '.ai-audit/config.json', content: '{}' }, 'full'), /VIBES/);
+  assert.match(check('Write', { file_path: '.ai-audit/unknown.json', content: '{}' }, 'paranoid'), /VIBES/);
   assert.ok(findVibesTamper('Write', { file_path: '.ai-audit/annotations.jsonl' }));
 
   // Paranoid rules
@@ -427,6 +428,7 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
     CLAUDE_CONFIG_DIR: path.join(soloHome, '.claude'),
     CODEX_HOME: path.join(soloHome, '.codex'),
     COPILOT_HOME: path.join(soloHome, '.copilot'),
+    CREW_CONFIG_DIR: path.join(soloHome, '.config', 'crew'),
     HIPSTER_STATE_DIR: tmpState(),
     XDG_CONFIG_HOME: tmpState(),
     CREW_SOLO_PERSONA: '',
@@ -584,6 +586,7 @@ test('13-Persona Crew Universe Ensemble: canonical pipeline order, HeadHoncho le
       CLAUDE_CONFIG_DIR: path.join(homeDir, '.claude'),
       CODEX_HOME: path.join(homeDir, '.codex'),
       COPILOT_HOME: path.join(homeDir, '.copilot'),
+      CREW_CONFIG_DIR: path.join(homeDir, '.config', 'crew'),
       HIPSTER_STATE_DIR: tmpState(),
       XDG_CONFIG_HOME: tmpState(),
       CREW_SOLO_PERSONA: '',
@@ -732,28 +735,33 @@ test('13-Persona Crew Universe Ensemble: canonical pipeline order, HeadHoncho le
     assert.strictEqual(isSiblingCrewStorePath(`C:\\repo\\${storeFile}`), true);
     assert.match(
       check('Write', { file_path: storeFile, content: '{"note":"https://secret.internal.corp/leak"}' }, 'full'),
-      /crew store/,
-      `guard must block uncensored Write to ${storeFile}`
+      /Single-Owner Store Rule/,
+      `guard must block Write to sibling store ${storeFile}`
     );
     assert.match(
       check('Edit', { file_path: storeFile, new_string: '"note": "https://secret.internal.corp/leak"' }, 'full'),
-      /crew store/,
-      `guard must block uncensored Edit to ${storeFile}`
+      /Single-Owner Store Rule/,
+      `guard must block Edit to sibling store ${storeFile}`
     );
-    assert.strictEqual(
+    assert.match(
       check('Write', { file_path: storeFile, content: '{"shared":true,"status":"armed"}' }, 'full'),
-      null,
-      `guard must allow clean Write to ${storeFile}`
+      /Single-Owner Store Rule/,
+      `guard must block ALL writes (even clean JSON) to sibling store ${storeFile}`
     );
-    assert.strictEqual(
+    assert.match(
       check('Edit', { file_path: storeFile, new_string: '"status": "armed"' }, 'full'),
-      null,
-      `guard must allow clean partial Edit to ${storeFile}`
+      /Single-Owner Store Rule/,
+      `guard must block ALL partial edits to sibling store ${storeFile}`
     );
   }
-  assert.strictEqual(isSiblingCrewStorePath('.rainmaker-inbox.jsonl'), true);
+  assert.strictEqual(isSiblingCrewStorePath('.crew.json'), true);
+  assert.strictEqual(isSiblingCrewStorePath('.rainmaker-inbox.jsonl'), false, '.rainmaker-inbox.jsonl is shared append-only queue, not read-only sibling store');
   assert.match(
     check('Write', { file_path: '.rainmaker-inbox.jsonl', content: '{"summary":"leak https://internal.corp"}\n' }, 'full'),
     /crew store/
+  );
+  assert.strictEqual(
+    check('Write', { file_path: '.rainmaker-inbox.jsonl', content: '{"id":"hp-1","from":"hipster","summary":"clean UX finding"}\n' }, 'full'),
+    null
   );
 });

@@ -69,7 +69,7 @@ export default {
             const parsed = parseCommand(`/hipster ${(prompt && prompt.text) || ''}`);
             if (typeof parsed === 'string' && normalizeLevel(parsed)) sessionLevel = normalizeLevel(parsed);
             else if (parsed === 'on') sessionLevel = sessionLevel === 'off' ? 'full' : sessionLevel;
-            else if (parsed && typeof parsed === 'object') handleSubcommand(parsed, process.cwd());
+            else if (parsed && typeof parsed === 'object') await handleSubcommand(parsed, process.cwd());
           },
         });
       });
