@@ -26,6 +26,7 @@ const {
 const {
   verifyFileOrDirScripts,
   verifyLiveGlassSurface,
+  resolveWorktreePortBase,
   formatToolingSummaryLine,
   readProjectConfig,
   writeProjectConfig,
@@ -390,22 +391,30 @@ function handleSubcommand(cmd, cwd, env = process.env) {
       return `HIPSTER Artifact Verification PASSED (${targetArg} via ${bRes.surface} · ${slug}/${bRes.mode})${warnSuffix}.`;
     }
 
-    if (isDom && targetArg) {
-      const liveRes = verifyLiveGlassSurface(targetArg, { root: cwd, viewport: isMobile ? 'mobile' : 'desktop' });
+    const worktreePortBase = resolveWorktreePortBase(env);
+    if (isDom && (targetArg || worktreePortBase !== null)) {
+      const liveRes = verifyLiveGlassSurface(targetArg, { root: cwd, env, viewport: isMobile ? 'mobile' : 'desktop' });
       const status = liveRes.valid ? (isMobile ? 'verified-live-mobile' : 'verified-live-dom') : 'failed';
+      const portMatch = targetArg.match(/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):(\d+)/i);
+      const proofTargetLabel = !targetArg && worktreePortBase !== null
+        ? `CREW_PORT_BASE:${worktreePortBase}`
+        : (portMatch && worktreePortBase !== null
+          ? `CREW_PORT_BASE:${portMatch[1]}`
+          : targetArg);
       writeProjectConfig(cwd, {
         glassStatus: status,
         addProof: {
-          flow: `${isMobile ? 'Mobile (390x844)' : 'Desktop (1440x900)'} live-glass check (${targetArg})`,
+          flow: `${isMobile ? 'Mobile (390x844)' : 'Desktop (1440x900)'} live-glass check (${proofTargetLabel})`,
           surface: liveRes.surface,
           status: liveRes.valid ? 'passed' : 'failed',
+          exitCode: liveRes.exitCode,
         },
-      });
+      }, env);
       if (!liveRes.valid) {
         const errLines = liveRes.errors.map((e) => `line ${e.line} (${e.message})`).join('; ');
-        return `HIPSTER Live-Glass (${liveRes.viewport}) Verification FAILED: ${errLines}\n\n${formatProjectContext(cwd)}`;
+        return `HIPSTER Live-Glass (${liveRes.viewport}) Verification FAILED (exit ${liveRes.exitCode ?? 1}): ${errLines}\n\n${formatProjectContext(cwd, env)}`;
       }
-      return `HIPSTER Live-Glass (${liveRes.viewport}) Verification PASSED via ${liveRes.surface} (${liveRes.scriptsChecked} inline <script>(s), DOM rendered: ${liveRes.domRendered}).\n\n${formatProjectContext(cwd)}`;
+      return `HIPSTER Live-Glass (${liveRes.viewport}) Verification PASSED (exit ${liveRes.exitCode ?? 0}) via ${liveRes.surface} (${liveRes.scriptsChecked} inline <script>(s), DOM rendered: ${liveRes.domRendered}).\n\n${formatProjectContext(cwd, env)}`;
     }
 
     const res = verifyFileOrDirScripts(targetArg, cwd);
@@ -417,13 +426,14 @@ function handleSubcommand(cmd, cwd, env = process.env) {
         flow: flowLabel,
         surface: 'vm.Script',
         status: res.valid ? 'passed' : 'failed',
+        exitCode: res.valid ? 0 : 1,
       },
-    });
+    }, env);
     if (!res.valid) {
       const errLines = res.errors.map((e) => `${e.file}:line ${e.line} (${e.message})`).join('; ');
-      return `HIPSTER Live-Glass Verification FAILED (${res.errors.length} broken inline <script> block(s)): ${errLines}\n\n${formatProjectContext(cwd)}`;
+      return `HIPSTER Live-Glass Verification FAILED (exit 1; ${res.errors.length} broken inline <script> block(s)): ${errLines}\n\n${formatProjectContext(cwd, env)}`;
     }
-    return `HIPSTER Live-Glass Verification PASSED (${res.filesChecked} HTML file(s), ${res.scriptsChecked} inline <script> block(s) compiled cleanly via vm.Script).\n\n${formatProjectContext(cwd)}`;
+    return `HIPSTER Live-Glass Verification PASSED (exit 0; ${res.filesChecked} HTML file(s), ${res.scriptsChecked} inline <script> block(s) compiled cleanly via vm.Script).\n\n${formatProjectContext(cwd, env)}`;
   }
 
   if (cmd.action === 'flow') {

@@ -34,6 +34,46 @@ const {
 
 const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1500);
 const MAX_JSONL_LINE_BYTES = 4096;
+const WORKTREE_PORT_SLOT_SIZE = 20;
+const MAX_UX_REVIEW_ROUNDS = 3;
+
+function resolveWorktreePortBase(env = process.env) {
+  const raw = env && env.CREW_PORT_BASE !== undefined ? String(env.CREW_PORT_BASE).trim() : '';
+  if (!/^\d+$/.test(raw)) return null;
+  const port = Number(raw);
+  if (!Number.isSafeInteger(port) || port < 1024 || port > 65535 - (WORKTREE_PORT_SLOT_SIZE - 1)) {
+    return null;
+  }
+  return port;
+}
+
+function checkWorktreeUrlPortIsolation(urlStr, env = process.env) {
+  const portBase = resolveWorktreePortBase(env);
+  if (portBase === null) return { ok: true, portBase: null, targetPort: null };
+  let parsed;
+  try {
+    parsed = new URL(String(urlStr || ''));
+  } catch {
+    return { ok: true, portBase, targetPort: null };
+  }
+  const host = String(parsed.hostname || '').toLowerCase();
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
+  if (!isLoopback) return { ok: true, portBase, targetPort: null };
+  const targetPort = parsed.port
+    ? Number(parsed.port)
+    : (parsed.protocol === 'https:' ? 443 : 80);
+  const maxPort = portBase + WORKTREE_PORT_SLOT_SIZE - 1;
+  if (targetPort < portBase || targetPort > maxPort) {
+    return {
+      ok: false,
+      portBase,
+      maxPort,
+      targetPort,
+      message: `Worktree port isolation violation: loopback target port ${targetPort} is outside allocated CREW_PORT_BASE range ${portBase}-${maxPort}. Bind and target http://127.0.0.1:${portBase} instead of a fixed shared port.`,
+    };
+  }
+  return { ok: true, portBase, maxPort, targetPort };
+}
 
 const ALLOWED_SURFACES = new Set(['website', 'app', 'hybrid', 'cli']);
 const ALLOWED_POLARITIES = new Set(['light', 'dark', 'adaptive', 'chromatic']);
@@ -89,7 +129,9 @@ function sanitizeLiveProofs(list, maxItems = 16) {
     const surface = sanitizeText(String(raw.surface || 'vm.Script'), 80) || 'vm.Script';
     const statusRaw = String(raw.status || 'passed').trim().toLowerCase();
     const status = ALLOWED_PROOF_STATUS.has(statusRaw) ? statusRaw : 'passed';
-    out.push({ flow, surface, status });
+    const proof = { flow, surface, status };
+    if (Number.isInteger(raw.exitCode)) proof.exitCode = raw.exitCode;
+    out.push(proof);
     if (out.length >= maxItems) break;
   }
   return out;
@@ -629,25 +671,50 @@ function auditLocalHtmlImageAssets(htmlContent, htmlFilePath) {
 }
 
 // Renders an HTML file or URL in Headless Chrome (desktop 1440x900 or mobile 390x844 viewport)
-// and verifies inline <script> compilation, rendered DOM output, and UX/a11y checks.
+// and verifies inline <script> compilation, rendered DOM output, worktree CREW_PORT_BASE isolation, and UX/a11y checks.
 function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
   const root = options.root || process.cwd();
   const env = options.env || process.env;
   const viewport = options.viewport === 'mobile' ? 'mobile' : 'desktop';
   const width = viewport === 'mobile' ? 390 : 1440;
   const height = viewport === 'mobile' ? 844 : 900;
+  const worktreePortBase = resolveWorktreePortBase(env);
 
-  let isUrl = /^https?:\/\//i.test(String(targetPathOrUrl || ''));
+  let effectiveTarget = String(targetPathOrUrl || '').trim();
+  if (!effectiveTarget && worktreePortBase !== null) {
+    effectiveTarget = `http://127.0.0.1:${worktreePortBase}/`;
+  }
+
+  let isUrl = /^https?:\/\//i.test(effectiveTarget);
   let resolvedFile = null;
   let htmlContent = '';
 
-  if (!isUrl) {
-    resolvedFile = path.resolve(root, String(targetPathOrUrl || ''));
-    if (!fs.existsSync(resolvedFile) || !fs.statSync(resolvedFile).isFile()) {
+  if (isUrl && !options.allowExternalPort) {
+    const portCheck = checkWorktreeUrlPortIsolation(effectiveTarget, env);
+    if (!portCheck.ok) {
       return {
         valid: false,
+        exitCode: 1,
         surface: `${viewport}-glass`,
         viewport: `${width}x${height}`,
+        worktreePortBase: portCheck.portBase,
+        scriptsChecked: 0,
+        domRendered: false,
+        errors: [{ kind: 'worktree-port-mismatch', line: 1, message: portCheck.message }],
+        warnings: [],
+      };
+    }
+  }
+
+  if (!isUrl) {
+    resolvedFile = path.resolve(root, effectiveTarget);
+    if (!effectiveTarget || !fs.existsSync(resolvedFile) || !fs.statSync(resolvedFile).isFile()) {
+      return {
+        valid: false,
+        exitCode: 1,
+        surface: `${viewport}-glass`,
+        viewport: `${width}x${height}`,
+        ...(worktreePortBase !== null ? { worktreePortBase } : {}),
         scriptsChecked: 0,
         domRendered: false,
         errors: [{ line: 1, message: `File not found: ${targetPathOrUrl}` }],
@@ -668,8 +735,10 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
   if (!scriptRes.valid) {
     return {
       valid: false,
+      exitCode: 1,
       surface: `${viewport}-vm.Script`,
       viewport: `${width}x${height}`,
+      ...(worktreePortBase !== null ? { worktreePortBase } : {}),
       scriptsChecked: scriptRes.scriptsChecked,
       domRendered: false,
       errors: scriptRes.errors,
@@ -681,8 +750,10 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
   if (!chromeBin || options.skipBrowser) {
     return {
       valid: true,
+      exitCode: 0,
       surface: `${viewport}-vm.Script`,
       viewport: `${width}x${height}`,
+      ...(worktreePortBase !== null ? { worktreePortBase } : {}),
       scriptsChecked: scriptRes.scriptsChecked,
       domRendered: false,
       errors: [],
@@ -690,7 +761,7 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
     };
   }
 
-  const targetUrl = isUrl ? targetPathOrUrl : `file://${resolvedFile}`;
+  const targetUrl = isUrl ? effectiveTarget : `file://${resolvedFile}`;
   const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'hipster-chrome-'));
   try {
     const chromeArgs = [
@@ -727,10 +798,13 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
 
     const domRendered = dumpedDom.length > 0 && /<(?:html|body)\b/i.test(dumpedDom);
     const finalWarnings = isUrl && domRendered ? auditStaticHtmlUxAndA11y(dumpedDom, viewport) : uxWarnings;
+    const valid = runtimeErrors.length === 0 && (domRendered || res.status === 0);
     return {
-      valid: runtimeErrors.length === 0 && (domRendered || res.status === 0),
+      valid,
+      exitCode: typeof res.status === 'number' ? res.status : (valid ? 0 : 1),
       surface: `${viewport}-headless-chrome+vm.Script`,
       viewport: `${width}x${height}`,
+      ...(worktreePortBase !== null ? { worktreePortBase } : {}),
       scriptsChecked: scriptRes.scriptsChecked,
       domRendered,
       domLength: dumpedDom.length,
@@ -740,8 +814,10 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
   } catch {
     return {
       valid: true,
+      exitCode: 0,
       surface: `${viewport}-vm.Script`,
       viewport: `${width}x${height}`,
+      ...(worktreePortBase !== null ? { worktreePortBase } : {}),
       scriptsChecked: scriptRes.scriptsChecked,
       domRendered: false,
       errors: [],
@@ -752,10 +828,25 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
   }
 }
 
-// Probes a loopback Electron / Chromium Desktop CDP port (e.g. 9222) and lists live targets.
-function probeDesktopCdpPort(port = 9222, timeoutMs = 1500) {
+// Probes a loopback Electron / Chromium Desktop CDP port (defaults to CREW_PORT_BASE when set, else 9222) and lists live targets.
+function probeDesktopCdpPort(port, timeoutMs = 1500, env = process.env) {
   return new Promise((resolve) => {
-    const p = Number(port) || 9222;
+    const portBase = resolveWorktreePortBase(env);
+    const hasExplicitPort = port !== undefined && port !== null && port !== '';
+    const p = hasExplicitPort ? (Number(port) || 9222) : (portBase !== null ? portBase : 9222);
+    if (portBase !== null && (p < portBase || p > portBase + WORKTREE_PORT_SLOT_SIZE - 1)) {
+      resolve({
+        reachable: false,
+        port: p,
+        worktreePortBase: portBase,
+        portIsolated: false,
+        error: `Worktree port isolation violation: desktop CDP port ${p} is outside allocated CREW_PORT_BASE range ${portBase}-${portBase + WORKTREE_PORT_SLOT_SIZE - 1}.`,
+        targetCount: 0,
+        targets: [],
+      });
+      return;
+    }
+    const baseMeta = portBase !== null ? { worktreePortBase: portBase, portIsolated: true } : {};
     const req = http.get({ host: '127.0.0.1', port: p, path: '/json/list', timeout: timeoutMs }, (res) => {
       let body = '';
       res.setEncoding('utf8');
@@ -767,6 +858,7 @@ function probeDesktopCdpPort(port = 9222, timeoutMs = 1500) {
             resolve({
               reachable: true,
               port: p,
+              ...baseMeta,
               targetCount: targets.length,
               targets: targets.slice(0, 8).map((t) => ({
                 type: String(t.type || 'page'),
@@ -776,13 +868,13 @@ function probeDesktopCdpPort(port = 9222, timeoutMs = 1500) {
             return;
           }
         } catch {}
-        resolve({ reachable: false, port: p, targetCount: 0, targets: [] });
+        resolve({ reachable: false, port: p, ...baseMeta, targetCount: 0, targets: [] });
       });
     });
-    req.on('error', () => resolve({ reachable: false, port: p, targetCount: 0, targets: [] }));
+    req.on('error', () => resolve({ reachable: false, port: p, ...baseMeta, targetCount: 0, targets: [] }));
     req.on('timeout', () => {
       req.destroy();
-      resolve({ reachable: false, port: p, targetCount: 0, targets: [] });
+      resolve({ reachable: false, port: p, ...baseMeta, targetCount: 0, targets: [] });
     });
   });
 }
@@ -1287,6 +1379,10 @@ function formatProjectContext(root = process.cwd(), env = process.env, options =
   }
   const tasteLine = formatTasteContext(env);
   if (tasteLine) lines.push(tasteLine);
+  const portBase = resolveWorktreePortBase(env);
+  if (portBase !== null) {
+    lines.push(`Worktree Port Base: CREW_PORT_BASE=${portBase} (slot ${portBase}-${portBase + WORKTREE_PORT_SLOT_SIZE - 1}; bind live servers here, never :3000/:1420)`);
+  }
   lines.push(formatToolingSummaryLine(env));
   if (options.includeCrew !== false) {
     const crew = formatCrewContext(root, env);
@@ -1331,6 +1427,8 @@ module.exports = {
   verifyLiveGlassSurface,
   auditStaticHtmlUxAndA11y,
   auditLocalHtmlImageAssets,
+  resolveWorktreePortBase,
+  checkWorktreeUrlPortIsolation,
   probeDesktopCdpPort,
   findExecutableOnPath,
   findBrowserBinary,
@@ -1365,6 +1463,8 @@ module.exports = {
   CREW_PEER_FILES,
   RAINMAKER_INBOX_FILE,
   MAX_JSONL_LINE_BYTES,
+  WORKTREE_PORT_SLOT_SIZE,
+  MAX_UX_REVIEW_ROUNDS,
   ALLOWED_GLASS_STATUS,
   ALLOWED_SURFACES,
   ALLOWED_POLARITIES,
@@ -1383,13 +1483,14 @@ if (require.main === module) {
     } else if (args.includes('--verify-dom') || args.includes('--verify-mobile')) {
       const isMobile = args.includes('--verify-mobile');
       const target = args.find((a) => !a.startsWith('-')) || '';
-      const res = verifyLiveGlassSurface(target, { viewport: isMobile ? 'mobile' : 'desktop' });
+      const res = verifyLiveGlassSurface(target, { viewport: isMobile ? 'mobile' : 'desktop', env: process.env });
       process.stdout.write(JSON.stringify(res, null, 2) + '\n');
       process.exitCode = res.valid ? 0 : 1;
     } else if (args.includes('--verify-desktop')) {
       const portArg = args.find((a) => /^\d+$/.test(a));
-      const res = await probeDesktopCdpPort(portArg ? Number(portArg) : 9222);
+      const res = await probeDesktopCdpPort(portArg ? Number(portArg) : undefined, 1500, process.env);
       process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+      if (res.portIsolated === false) process.exitCode = 1;
     } else if (args.includes('--verify-brand')) {
       const target = args.find((a) => !a.startsWith('-')) || '';
       const cfg = readProjectConfig(process.cwd(), process.env);

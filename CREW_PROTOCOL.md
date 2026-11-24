@@ -229,13 +229,22 @@ Risk to decide: None.
 ```
 
 ### 3.4 `Hipster` (Slick Sammy) $\rightarrow$ UX/DX & Live-Glass Verification Envelope
+Prefer running `hipster-verifier` on a different model family than the UI builder when `>= 2` families are configured, bind live UI/CDP checks to the worktree's `CREW_PORT_BASE` (never fixed `:3000`/`:1420`), attach pasted verbatim command output + exit code, and cap UX review↔fix loops at max 3 rounds (`INV-LLM-07`) before escalating one `[CREW-PUSHBACK]` card:
+
 ```text
-[HIPSTER-VERIFIED id=VAL-01 surface=dashboard.html+cli status=PASS]
+[HIPSTER-VERIFIED id=VAL-01 surface=dashboard.html+cli port=CREW_PORT_BASE round=1/3 verifier_family=cross-family status=PASS]
 Verified 2-realm topology switcher pills display live file counts, inter-module flow summary renders cleanly in #topo-summary, and inline script compiles with zero syntax errors.
 
 User flow verified: 1-click toggle between 🛡️ Security Trust Boundaries and 🏗️ System Architecture & Flow + row click drawer.
 Friction removed: Surfaced directed inter-module flows directly in the topology subtitle without extra clicks.
-Glass/CLI proof: vm.Script compilation + 4,562-session payload verified on ~/.config/neckbeard/telemetry/dashboard.html.
+Glass/CLI proof:
+- Command: `node hooks/glass.js --verify dashboard.html`
+- Port binding: `CREW_PORT_BASE=15020`
+- Exit code: `0`
+- Verbatim output:
+```text
+{"valid":true,"filesChecked":1,"scriptsChecked":1,"errors":[]}
+```
 ```
 
 ### 3.5 `EdgeLord` (Ruckus Ron/Ronica) $\rightarrow$ Adversarial Red-Team & Chaos Envelope
