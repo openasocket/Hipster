@@ -149,6 +149,11 @@ test('core ruleset parity, line limits, required gates, and forbidden terms', ()
     'INV-LLM-07',
     'verbatim',
     'hipster-verifier',
+    'Grounded Candor (Anti-Sycophancy)',
+    'No filler praise:',
+    'Evidence-only praise:',
+    'compliment sandwiches',
+    'social pressure',
   ];
 
   for (const phrase of requiredPhrases) {
