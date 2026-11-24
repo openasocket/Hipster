@@ -1,6 +1,6 @@
 'use strict';
 // SessionStart: load the Hipster ruleset for this session's level and active persona,
-// adapt for Singleton vs. 5-Character Crew Ensemble coexistence, inject .hipster.json
+// adapt for Singleton vs. 13-Persona Crew Universe Ensemble coexistence, inject .hipster.json
 // UX/DX design invariants & live-glass proofs, and include Crew Peers [active] only when
 // Hipster is Singleton or the elected Ensemble Leader.
 

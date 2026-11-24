@@ -10,6 +10,7 @@ const vm = require('vm');
 const http = require('http');
 const { createHash } = require('crypto');
 const { execFileSync, spawn, spawnSync } = require('child_process');
+const { CREW_PIPELINE_ORDER, CREW_STORE_FILES } = require('./ensemble');
 const { normalizePersona, personaDisplayName, DEFAULT_PERSONA, configBase, readGuardStats } = require('./lib');
 
 const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1500);
@@ -17,13 +18,13 @@ const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1500);
 const ALLOWED_SURFACES = new Set(['website', 'app', 'hybrid', 'cli']);
 const ALLOWED_POLARITIES = new Set(['light', 'dark', 'adaptive', 'chromatic']);
 
-// Sibling 5-Character Crew repo-local stores and shared PM intake queue.
-const CREW_PEER_FILES = {
-  rainmaker: '.rainmaker.json',
-  propellerhead: '.propellerhead.json',
-  neckbeard: '.neckbeard.json',
-  edgelord: '.edgelord.json',
-};
+// Sibling 13-Persona Crew Universe repo-local stores and shared PM intake queue.
+const CREW_PEER_FILES = Object.freeze(
+  CREW_PIPELINE_ORDER.reduce((acc, id) => {
+    if (id !== 'hipster') acc[id] = CREW_STORE_FILES[id];
+    return acc;
+  }, {})
+);
 const RAINMAKER_INBOX_FILE = '.rainmaker-inbox.jsonl';
 
 const ALLOWED_GLASS_STATUS = new Set([
@@ -905,6 +906,12 @@ function readCrewPeerStores(root = process.cwd()) {
 function formatCrewContext(root = process.cwd()) {
   const { peers, inboxPending } = readCrewPeerStores(root);
   const parts = [];
+  if (peers.headhoncho) {
+    const hh = peers.headhoncho;
+    const mode = sanitizeText(String(hh.mode || hh.posture || 'chief-of-staff'), 24);
+    const decisions = Array.isArray(hh.decisions) ? hh.decisions.length : (Number(hh.decisionCount) || 0);
+    parts.push(`HeadHoncho(Mike): mode=${mode} (${decisions} decisions)`);
+  }
   if (peers.rainmaker) {
     const rm = peers.rainmaker;
     const outcome = sanitizeText(String(rm.activeOutcome || rm.northStar || 'active'), 60);
@@ -926,8 +933,50 @@ function formatCrewContext(root = process.cwd()) {
   }
   if (peers.edgelord) {
     const el = peers.edgelord;
-    const br = Number(el.openBreaches || (Array.isArray(el.breaches) ? el.breaches.length : 0)) || 0;
+    const rawOpen = el.openFaults ?? el.openBreaches ?? (Array.isArray(el.faults) ? el.faults.length : (Array.isArray(el.breaches) ? el.breaches.length : 0));
+    const br = Number(rawOpen) || 0;
     parts.push(`EdgeLord(Ronnie): ${br} open breach(es)`);
+  }
+  if (peers.infrasmith) {
+    const is = peers.infrasmith;
+    const status = is.rollbackReady === false
+      ? 'rollback=NO'
+      : (is.rollbackReady === true ? 'rollback=OK' : sanitizeText(String(is.status || is.deployStatus || 'armed'), 24));
+    parts.push(`InfraSmith(Zack): ${status}`);
+  }
+  if (peers.storyteller) {
+    const st = peers.storyteller;
+    const status = sanitizeText(String(st.status || st.activeCampaign || st.positioning || 'armed'), 28);
+    parts.push(`StoryTeller(Nate): ${status}`);
+  }
+  if (peers.cloutchaser) {
+    const cc = peers.cloutchaser;
+    const status = cc.safeToPublish === false
+      ? 'publish=HOLD'
+      : sanitizeText(String(cc.status || cc.activeCampaign || (cc.safeToPublish === true ? 'publish=OK' : 'armed')), 28);
+    parts.push(`CloutChaser(Vic): ${status}`);
+  }
+  if (peers.userchamp) {
+    const uc = peers.userchamp;
+    const status = uc.reproVerified === true
+      ? 'repro=YES'
+      : sanitizeText(String(uc.status || uc.activeQueue || 'armed'), 28);
+    parts.push(`UserChamp(Ray): ${status}`);
+  }
+  if (peers.redline) {
+    const rl = peers.redline;
+    const status = sanitizeText(String(rl.policyStatus || rl.status || 'armed'), 24);
+    parts.push(`RedLine(Jules): policy=${status}`);
+  }
+  if (peers.measureup) {
+    const mu = peers.measureup;
+    const status = sanitizeText(String(mu.marginStatus || mu.status || 'armed'), 24);
+    parts.push(`MeasureUp(Dave): margin=${status}`);
+  }
+  if (peers.dealmaker) {
+    const dm = peers.dealmaker;
+    const status = sanitizeText(String(dm.pipelineStatus || dm.status || dm.activeCampaign || 'armed'), 28);
+    parts.push(`DealMaker(Quinn): ${status}`);
   }
   return parts.length > 0 ? `Crew Peers [active] ${parts.join(' | ')}` : '';
 }

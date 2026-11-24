@@ -6,6 +6,7 @@
 //   lite/off: does nothing.
 
 const path = require('path');
+const { CREW_PIPELINE_ORDER, CREW_STORE_FILES } = require('./ensemble');
 const { readInput, readLevel, recordGuardBlock, emitDeny } = require('./lib');
 const { verifyHtmlInlineScripts, checkHipsterJson, checkCrewStoreJson } = require('./glass');
 
@@ -37,6 +38,19 @@ const UNSAFE_SHELL = [
 
 const VIBES_IMMUTABLE_PATH = /(?:^|\/)\.ai-audit\/(?:manifest\.json|annotations\.jsonl|audit\.db[^/]*|\.session_state\.json|\.pending[^/]*|(?:blobs|attestations|incidents|evidence|wal)(?:\/|$))/;
 const VIBES_TAMPER_SHELL = /\b(?:rm|rmdir|unlink|mv|cp|truncate|dd|shred|tee)\b[^\n;&|]*\.ai-audit(?:\/(?:manifest\.json|annotations\.jsonl|audit\.db|\.session_state\.json|blobs|attestations|incidents|evidence|wal))?(?=\s|$|[;&|"'`])|(?:>|>>)\s*['"]?[^\s;&|'"]*\.ai-audit\/(?:manifest\.json|annotations\.jsonl|audit\.db|\.session_state\.json|blobs|attestations|incidents|evidence|wal)\b|\bsed\b[^\n;&|]*\s-i\b[^\n;&|]*\.ai-audit\//;
+
+const SIBLING_CREW_STORE_FILES = new Set(
+  CREW_PIPELINE_ORDER
+    .filter((id) => id !== 'hipster')
+    .map((id) => CREW_STORE_FILES[id])
+);
+const RAINMAKER_INBOX_FILE = '.rainmaker-inbox.jsonl';
+
+function isSiblingCrewStorePath(filePath) {
+  const norm = normalizePosix(filePath).replace(/\/+$/, '');
+  const base = path.posix.basename(norm);
+  return SIBLING_CREW_STORE_FILES.has(base) || base === RAINMAKER_INBOX_FILE;
+}
 
 function lineOf(text, index) {
   return text.slice(0, index).split('\n').length;
@@ -123,9 +137,11 @@ function check(tool, input, level) {
     }
   }
 
-  // 2. Censor check on sibling 5-Character Crew stores (.rainmaker.json, .propellerhead.json, .neckbeard.json, .edgelord.json, .rainmaker-inbox.jsonl)
-  if ((tool === 'Write' || tool === 'Edit') && /(?:^|[\\/])\.(?:rainmaker|propellerhead|neckbeard|edgelord)\.json$|(?:^|[\\/])\.rainmaker-inbox\.jsonl$/.test(where)) {
-    const badCrew = checkCrewStoreJson(text, where);
+  // 2. Censor check on sibling 13-Persona Crew Universe stores (.<id>.json except .hipster.json, plus .rainmaker-inbox.jsonl)
+  if ((tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit') && isSiblingCrewStorePath(where)) {
+    const badCrew = tool === 'Write'
+      ? checkCrewStoreJson(text, where)
+      : checkCrewStoreJson(JSON.stringify({ patch: text }), 'patch.json');
     if (badCrew) {
       return `hipster blocked this ${tool} to crew store (${path.basename(where)}): ${badCrew}. Crew stores must never contain secrets, URLs, internal hostnames, IPs, or absolute local paths.`;
     }
@@ -159,7 +175,7 @@ function check(tool, input, level) {
   return null;
 }
 
-module.exports = { check, findSecret, findVibesTamper, payload, isHtmlSurface };
+module.exports = { check, findSecret, findVibesTamper, payload, isHtmlSurface, isSiblingCrewStorePath, SIBLING_CREW_STORE_FILES };
 
 if (require.main === module) {
   (async () => {

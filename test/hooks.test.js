@@ -425,6 +425,8 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
     HOME: soloHome,
     USERPROFILE: soloHome,
     CLAUDE_CONFIG_DIR: path.join(soloHome, '.claude'),
+    CODEX_HOME: path.join(soloHome, '.codex'),
+    COPILOT_HOME: path.join(soloHome, '.copilot'),
     HIPSTER_STATE_DIR: tmpState(),
     XDG_CONFIG_HOME: tmpState(),
     CREW_SOLO_PERSONA: '',
@@ -480,7 +482,10 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
   assert.strictEqual(leaderInfo.isEnsemble, true);
   assert.strictEqual(leaderInfo.isEnsembleLeader, true);
   const leaderHeader = formatEnsembleRules('End every reply with X.', leaderInfo);
-  assert.match(leaderHeader, /\[5-Character Crew Ensemble Active: hipster -> edgelord\]/);
+  assert.match(leaderHeader, /\[Crew Universe Ensemble Active: hipster -> edgelord\]/);
+  assert.match(leaderHeader, /Governance: HeadHoncho/);
+  assert.match(leaderHeader, /Ship & Run: InfraSmith, UserChamp, RedLine/);
+  assert.match(leaderHeader, /Growth: StoryTeller, CloutChaser, MeasureUp, DealMaker/);
   const leaderCtx = run(
     'session-start.js',
     { session_id: 'ENS-LEAD', source: 'startup', cwd: leaderRepo },
@@ -534,4 +539,221 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
   assert.ok(grokToml.includes('"hipster"') && grokToml.includes('"neckbeard"'));
   const grokReg = JSON.parse(fs.readFileSync(path.join(coHome, '.grok', 'installed-plugins', 'registry.json'), 'utf8'));
   assert.ok(grokReg.repos['hipster-local'] && grokReg.repos['hipster-local'].plugins.hipster);
+});
+
+test('13-Persona Crew Universe Ensemble: canonical pipeline order, HeadHoncho leader election, 8 new personas coexistence, and guard/glass store awareness', () => {
+  const { CREW_PIPELINE_ORDER, CREW_STORE_FILES, detectCrewEnsemble, formatEnsembleRules } = require('../hooks/ensemble');
+  const { CREW_PEER_FILES, readCrewPeerStores } = require('../hooks/glass');
+  const { isSiblingCrewStorePath, SIBLING_CREW_STORE_FILES } = require('../hooks/guard');
+
+  const EXPECTED_ORDER = [
+    'headhoncho',
+    'rainmaker',
+    'propellerhead',
+    'neckbeard',
+    'hipster',
+    'edgelord',
+    'infrasmith',
+    'storyteller',
+    'cloutchaser',
+    'userchamp',
+    'redline',
+    'measureup',
+    'dealmaker',
+  ];
+
+  // 1. Canonical 13-persona order and 13 .<id>.json store filenames
+  assert.deepStrictEqual(CREW_PIPELINE_ORDER, EXPECTED_ORDER);
+  assert.strictEqual(Object.keys(CREW_STORE_FILES).length, 13);
+  for (const id of EXPECTED_ORDER) {
+    assert.strictEqual(CREW_STORE_FILES[id], `.${id}.json`);
+  }
+  assert.deepStrictEqual(
+    Object.keys(CREW_PEER_FILES),
+    EXPECTED_ORDER.filter((id) => id !== 'hipster')
+  );
+  assert.strictEqual(SIBLING_CREW_STORE_FILES.size, 12);
+  assert.strictEqual(SIBLING_CREW_STORE_FILES.has('.hipster.json'), false);
+
+  // Helper for isolated env
+  function isolatedEnv(homeDir) {
+    return {
+      ...process.env,
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      CLAUDE_CONFIG_DIR: path.join(homeDir, '.claude'),
+      CODEX_HOME: path.join(homeDir, '.codex'),
+      COPILOT_HOME: path.join(homeDir, '.copilot'),
+      HIPSTER_STATE_DIR: tmpState(),
+      XDG_CONFIG_HOME: tmpState(),
+      CREW_SOLO_PERSONA: '',
+    };
+  }
+
+  // 2. HeadHoncho elects as Ensemble Leader ahead of RainMaker (and Hipster) via repo-local stores
+  const hhHome = tmpState();
+  const hhRepo = tmpState();
+  const hhEnv = isolatedEnv(hhHome);
+  fs.writeFileSync(path.join(hhRepo, '.headhoncho.json'), JSON.stringify({ shared: true, mode: 'acting-ceo', decisions: [{ id: 'HH-1' }] }));
+  fs.writeFileSync(path.join(hhRepo, '.rainmaker.json'), JSON.stringify({ shared: true, activeOutcome: 'Ship 13-persona ensemble' }));
+  fs.writeFileSync(path.join(hhRepo, '.hipster.json'), JSON.stringify({ shared: true, persona: 'samuel' }));
+
+  const hhFromRainmaker = detectCrewEnsemble('rainmaker', hhRepo, hhEnv);
+  assert.strictEqual(hhFromRainmaker.isEnsemble, true);
+  assert.strictEqual(hhFromRainmaker.leaderId, 'headhoncho');
+  assert.strictEqual(hhFromRainmaker.isEnsembleLeader, false);
+  assert.deepStrictEqual(hhFromRainmaker.installedPeers, ['headhoncho', 'rainmaker', 'hipster']);
+
+  const hhFromHeadhoncho = detectCrewEnsemble('headhoncho', hhRepo, hhEnv);
+  assert.strictEqual(hhFromHeadhoncho.isEnsemble, true);
+  assert.strictEqual(hhFromHeadhoncho.leaderId, 'headhoncho');
+  assert.strictEqual(hhFromHeadhoncho.isEnsembleLeader, true);
+
+  const hhFromHipster = detectCrewEnsemble('hipster', hhRepo, hhEnv);
+  assert.strictEqual(hhFromHipster.isEnsemble, true);
+  assert.strictEqual(hhFromHipster.leaderId, 'headhoncho');
+  assert.strictEqual(hhFromHipster.isEnsembleLeader, false);
+  assert.deepStrictEqual(hhFromHipster.installedPeers, ['headhoncho', 'rainmaker', 'hipster']);
+
+  const hhSessionCtx = run(
+    'session-start.js',
+    { session_id: 'HH-ENS-1', source: 'startup', cwd: hhRepo },
+    hhEnv
+  ).hookSpecificOutput.additionalContext;
+  assert.ok(!hhSessionCtx.includes('[Crew Universe Ensemble Active:'), 'Hipster must not emit duplicate leader banner when HeadHoncho is active');
+  assert.ok(!hhSessionCtx.includes('Crew Peers [active]'), 'Hipster must not emit duplicate Crew Peers summary when HeadHoncho leads');
+  assert.match(hhSessionCtx, /When acting as the lead specialist for this domain/);
+
+  const hhSubCtx = run(
+    'subagent-start.js',
+    { session_id: 'HH-ENS-1', cwd: hhRepo },
+    hhEnv
+  ).hookSpecificOutput.additionalContext;
+  assert.ok(!hhSubCtx.includes('[Crew Universe Ensemble Active:'));
+  assert.ok(!hhSubCtx.includes('Crew Peers [active]'));
+
+  // 3. Multi-harness detection across all 8 new personas (Claude cache, Codex, Copilot, Grok, Antigravity, Gemini, Pi, OpenCode) + Claude explicit false
+  const multiHome = tmpState();
+  const multiRepo = tmpState();
+  const multiEnv = isolatedEnv(multiHome);
+  fs.mkdirSync(path.join(multiHome, '.claude', 'plugins', 'cache', 'headhoncho'), { recursive: true });
+  fs.mkdirSync(path.join(multiHome, '.copilot', 'installed-plugins', 'infrasmith@infrasmith'), { recursive: true });
+  fs.mkdirSync(path.join(multiHome, '.grok', 'installed-plugins', 'storyteller-local'), { recursive: true });
+  fs.mkdirSync(path.join(multiHome, '.gemini', 'config', 'plugins', 'cloutchaser'), { recursive: true });
+  fs.mkdirSync(path.join(multiHome, '.gemini', 'extensions', 'userchamp'), { recursive: true });
+  fs.mkdirSync(path.join(multiHome, '.pi', 'agent', 'extensions'), { recursive: true });
+  fs.writeFileSync(path.join(multiHome, '.pi', 'agent', 'extensions', 'redline.js'), '');
+  fs.mkdirSync(path.join(multiHome, '.codex', 'plugins', 'cache', 'measureup'), { recursive: true });
+  fs.mkdirSync(path.join(multiEnv.XDG_CONFIG_HOME, 'opencode', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(multiEnv.XDG_CONFIG_HOME, 'opencode', 'plugins', 'dealmaker.mjs'), '');
+  // Explicitly disable rainmaker in Claude settings even though marketplace dir exists
+  fs.mkdirSync(path.join(multiHome, '.claude', 'plugins', 'marketplaces', 'rainmaker'), { recursive: true });
+  fs.writeFileSync(path.join(multiHome, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'rainmaker@rainmaker': false } }));
+
+  const multiInfo = detectCrewEnsemble('hipster', multiRepo, multiEnv);
+  assert.strictEqual(multiInfo.isEnsemble, true);
+  assert.strictEqual(multiInfo.leaderId, 'headhoncho');
+  assert.strictEqual(multiInfo.isEnsembleLeader, false);
+  assert.deepStrictEqual(multiInfo.installedPeers, [
+    'headhoncho',
+    'hipster',
+    'infrasmith',
+    'storyteller',
+    'cloutchaser',
+    'userchamp',
+    'redline',
+    'measureup',
+    'dealmaker',
+  ]);
+  assert.ok(!multiInfo.installedPeers.includes('rainmaker'), 'explicit false in Claude enabledPlugins must be respected');
+
+  // 4. Coexistence when Hipster is leader ahead of the 7 downstream new personas (infrasmith..dealmaker)
+  const leadHome = tmpState();
+  const leadRepo = tmpState();
+  const leadEnv = isolatedEnv(leadHome);
+  fs.writeFileSync(path.join(leadRepo, '.hipster.json'), JSON.stringify({ shared: true, persona: 'samuel' }));
+  fs.writeFileSync(path.join(leadRepo, '.infrasmith.json'), JSON.stringify({ rollbackReady: true }));
+  fs.writeFileSync(path.join(leadRepo, '.storyteller.json'), JSON.stringify({ activeCampaign: 'launch-v2' }));
+  fs.writeFileSync(path.join(leadRepo, '.cloutchaser.json'), JSON.stringify({ safeToPublish: true }));
+  fs.writeFileSync(path.join(leadRepo, '.userchamp.json'), JSON.stringify({ reproVerified: true }));
+  fs.writeFileSync(path.join(leadRepo, '.redline.json'), JSON.stringify({ policyStatus: 'PASS' }));
+  fs.writeFileSync(path.join(leadRepo, '.measureup.json'), JSON.stringify({ marginStatus: 'GREEN' }));
+  fs.writeFileSync(path.join(leadRepo, '.dealmaker.json'), JSON.stringify({ pipelineStatus: 'Q4-ready' }));
+
+  const leadInfo = detectCrewEnsemble('hipster', leadRepo, leadEnv);
+  assert.strictEqual(leadInfo.isEnsemble, true);
+  assert.strictEqual(leadInfo.isEnsembleLeader, true);
+  assert.strictEqual(leadInfo.leaderId, 'hipster');
+  assert.deepStrictEqual(leadInfo.installedPeers, [
+    'hipster',
+    'infrasmith',
+    'storyteller',
+    'cloutchaser',
+    'userchamp',
+    'redline',
+    'measureup',
+    'dealmaker',
+  ]);
+
+  const leadBanner = formatEnsembleRules('End every reply with proof.', leadInfo);
+  assert.match(leadBanner, /\[Crew Universe Ensemble Active: hipster -> infrasmith -> storyteller -> cloutchaser -> userchamp -> redline -> measureup -> dealmaker\]/);
+
+  const leadSessionCtx = run(
+    'session-start.js',
+    { session_id: 'HP-LEAD-8', source: 'startup', cwd: leadRepo },
+    leadEnv
+  ).hookSpecificOutput.additionalContext;
+  assert.match(leadSessionCtx, /\[Crew Universe Ensemble Active: hipster -> infrasmith/);
+  assert.match(leadSessionCtx, /InfraSmith\(Zack\): rollback=OK/);
+  assert.match(leadSessionCtx, /StoryTeller\(Nate\): launch-v2/);
+  assert.match(leadSessionCtx, /CloutChaser\(Vic\): publish=OK/);
+  assert.match(leadSessionCtx, /UserChamp\(Ray\): repro=YES/);
+  assert.match(leadSessionCtx, /RedLine\(Jules\): policy=PASS/);
+  assert.match(leadSessionCtx, /MeasureUp\(Dave\): margin=GREEN/);
+  assert.match(leadSessionCtx, /DealMaker\(Quinn\): Q4-ready/);
+
+  // 5. All 12 sibling stores read cleanly via readCrewPeerStores() and guarded by hooks/guard.js
+  const allDir = tmpState();
+  for (const id of EXPECTED_ORDER) {
+    if (id === 'hipster') continue;
+    fs.writeFileSync(path.join(allDir, `.${id}.json`), JSON.stringify({ shared: true, status: 'armed' }));
+  }
+  const { peers } = readCrewPeerStores(allDir);
+  assert.strictEqual(Object.keys(peers).length, 12);
+
+  for (const id of EXPECTED_ORDER) {
+    if (id === 'hipster') {
+      assert.strictEqual(isSiblingCrewStorePath(`.${id}.json`), false);
+      continue;
+    }
+    const storeFile = `.${id}.json`;
+    assert.strictEqual(isSiblingCrewStorePath(storeFile), true, `${storeFile} must be recognized as a sibling Crew store`);
+    assert.strictEqual(isSiblingCrewStorePath(`sub/dir/${storeFile}`), true);
+    assert.strictEqual(isSiblingCrewStorePath(`C:\\repo\\${storeFile}`), true);
+    assert.match(
+      check('Write', { file_path: storeFile, content: '{"note":"https://secret.internal.corp/leak"}' }, 'full'),
+      /crew store/,
+      `guard must block uncensored Write to ${storeFile}`
+    );
+    assert.match(
+      check('Edit', { file_path: storeFile, new_string: '"note": "https://secret.internal.corp/leak"' }, 'full'),
+      /crew store/,
+      `guard must block uncensored Edit to ${storeFile}`
+    );
+    assert.strictEqual(
+      check('Write', { file_path: storeFile, content: '{"shared":true,"status":"armed"}' }, 'full'),
+      null,
+      `guard must allow clean Write to ${storeFile}`
+    );
+    assert.strictEqual(
+      check('Edit', { file_path: storeFile, new_string: '"status": "armed"' }, 'full'),
+      null,
+      `guard must allow clean partial Edit to ${storeFile}`
+    );
+  }
+  assert.strictEqual(isSiblingCrewStorePath('.rainmaker-inbox.jsonl'), true);
+  assert.match(
+    check('Write', { file_path: '.rainmaker-inbox.jsonl', content: '{"summary":"leak https://internal.corp"}\n' }, 'full'),
+    /crew store/
+  );
 });
