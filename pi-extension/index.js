@@ -24,6 +24,13 @@ const {
   formatTasteSummary,
   formatProjectContext,
 } = require('../hooks/glass.js');
+const {
+  normalizeBrandSlug,
+  normalizeBrandMode,
+  readBrandProfile,
+  ingestBrandSource,
+  formatBrandSummary,
+} = require('../hooks/brand.js');
 
 export function parseHipsterCommand(rawInput, currentLevel = DEFAULT_LEVEL) {
   const trimmed = String(rawInput || '').trim();
@@ -37,6 +44,16 @@ export function parseHipsterCommand(rawInput, currentLevel = DEFAULT_LEVEL) {
   if (verb === 'status') return { type: 'status' };
   if (verb === 'verify') return { type: 'verify', value: trimmed.slice(6).trim() };
   if (verb === 'flow') return { type: 'flow', value: trimmed.slice(4).trim() };
+  if (verb === 'brand') {
+    if (parts.length === 1) return { type: 'brand', op: 'show', value: '' };
+    const op = parts[1].toLowerCase();
+    const afterSub = trimmed.slice(5).trim();
+    const val = afterSub.slice(parts[1].length).trim();
+    if (op === 'show' || op === 'status' || op === 'list' || op === 'unbind') return { type: 'brand', op, value: '' };
+    if (op === 'mode' && ['strict', 'flexible', 'off'].includes(val.toLowerCase())) return { type: 'brand', op: 'mode', value: val.toLowerCase() };
+    if (['ingest', 'analyze', 'extract', 'use'].includes(op) && val) return { type: 'brand', op: op === 'use' ? 'use' : 'ingest', value: val };
+    return { type: 'invalid' };
+  }
   if (verb === 'taste') {
     if (parts.length === 1) return { type: 'taste', op: 'show', value: '' };
     const op = parts[1].toLowerCase();
@@ -94,7 +111,7 @@ export default function registerHipsterPi(host) {
     description: 'Configure Hipster level (lite|full|paranoid|off), persona (samuel|samantha), taste memory, live-glass verify, or git sharing',
     getArgumentCompletions: (prefix) => {
       const p = String(prefix || '').trimStart();
-      return [...LEVELS, 'ultra', 'off', 'status', 'verify', 'taste', 'taste like ', 'taste avoid ', 'taste ref ', 'taste record ', 'persona samuel', 'persona samantha', 'share on', 'share off', 'flow ']
+      return [...LEVELS, 'ultra', 'off', 'status', 'verify', 'brand', 'brand ingest ', 'brand use ', 'brand mode strict', 'brand mode flexible', 'brand mode off', 'brand unbind', 'taste', 'taste like ', 'taste avoid ', 'taste ref ', 'taste record ', 'persona samuel', 'persona samantha', 'share on', 'share off', 'flow ']
         .filter((opt) => opt.startsWith(p))
         .map((value) => ({ value, label: value }));
     },
@@ -144,6 +161,47 @@ export default function registerHipsterPi(host) {
         ctx?.ui?.notify?.(`Saved active UX/DX flow: ${saved.activeFlow}`, 'info');
         return;
       }
+      if (cmd.type === 'brand') {
+        const cwd = process.cwd();
+        const cfg = readProjectConfig(cwd);
+        if (cmd.op === 'show' || cmd.op === 'list') {
+          ctx?.ui?.notify?.(formatBrandSummary((cfg && cfg.brand) || '', (cfg && cfg.brandMode) || 'off'), 'info');
+          return;
+        }
+        if (cmd.op === 'unbind') {
+          writeProjectConfig(cwd, { brand: '', brandMode: 'off' });
+          renderStatusStrip(ctx);
+          ctx?.ui?.notify?.('Cleared workspace brand binding.', 'info');
+          return;
+        }
+        if (cmd.op === 'mode' && cfg && cfg.brand) {
+          const mode = normalizeBrandMode(cmd.value, 'strict');
+          writeProjectConfig(cwd, { brand: cfg.brand, brandMode: mode });
+          ctx?.ui?.notify?.(`Brand adherence for "${cfg.brand}" set to ${mode}.`, 'info');
+          return;
+        }
+        if (cmd.op === 'use') {
+          const slug = normalizeBrandSlug(cmd.value);
+          if (slug && readBrandProfile(slug)) {
+            writeProjectConfig(cwd, { brand: slug, brandMode: 'strict' });
+            ctx?.ui?.notify?.(`Bound local brand "${slug}" (strict).`, 'info');
+          } else {
+            ctx?.ui?.notify?.(`Brand "${cmd.value}" not found in ~/.config/hipster/brands/.`, 'warning');
+          }
+          return;
+        }
+        if (cmd.op === 'ingest') {
+          try {
+            const saved = await ingestBrandSource(cmd.value, { root: cwd });
+            writeProjectConfig(cwd, { brand: saved.slug, brandMode: 'strict' });
+            ctx?.ui?.notify?.(`Ingested & bound brand "${saved.slug}" (strict).`, 'info');
+          } catch (err) {
+            ctx?.ui?.notify?.(`Brand ingest failed: ${err && err.message ? err.message : String(err)}`, 'warning');
+          }
+          return;
+        }
+        return;
+      }
       if (cmd.type === 'taste') {
         if (cmd.op === 'reset') {
           writeTasteProfile({ reset: true });
@@ -171,7 +229,7 @@ export default function registerHipsterPi(host) {
   host.registerCommand('hipster', commandSpec);
   host.registerCommand('sammy', commandSpec);
 
-  for (const skillCmd of ['hipster-ux', 'hipster-dx', 'hipster-verify', 'hipster-gain']) {
+  for (const skillCmd of ['hipster-ux', 'hipster-dx', 'hipster-verify', 'hipster-gain', 'hipster-memory']) {
     host.registerCommand(skillCmd, {
       description: `Run /skill:${skillCmd}`,
       handler: (args, ctx) => {

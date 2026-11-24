@@ -48,6 +48,8 @@ test('repository layout matches SPEC.md target structure', () => {
     'README.md',
     'SPEC.md',
     'CREW_PROTOCOL.md',
+    'crew-persona.json',
+    '.crew/sparks.example.yaml',
     'package.json',
     'plugin.json',
     'gemini-extension.json',
@@ -69,9 +71,12 @@ test('repository layout matches SPEC.md target structure', () => {
     'skills/hipster-dx/SKILL.md',
     'skills/hipster-verify/SKILL.md',
     'skills/hipster-gain/SKILL.md',
+    'skills/hipster-memory/SKILL.md',
     'hooks/claude-hooks.json',
     'hooks/ensemble.js',
     'hooks/lib.js',
+    'hooks/memory.js',
+    'hooks/brand.js',
     'hooks/glass.js',
     'hooks/guard.js',
     'hooks/prompt.js',
@@ -139,6 +144,7 @@ test('core ruleset parity, line limits, required gates, and forbidden terms', ()
     'No Preset Themes',
     'Anti-Rut',
     'Remove AI Slop',
+    'Local Brand Systems',
   ];
 
   for (const phrase of requiredPhrases) {

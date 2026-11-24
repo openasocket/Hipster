@@ -16,21 +16,26 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { detectGlassTooling, writeEnvironmentManifest } = require('../hooks/glass');
+const { getCrewConfigDir, validatePersonaDescriptor } = require('../hooks/ensemble');
+const { atomicWriteJson } = require('../hooks/lib');
 
 const ROOT = path.resolve(__dirname, '..');
 const REPO_SLUG = 'openasocket/Hipster';
 const REPO_URL = 'https://github.com/openasocket/Hipster';
 const REPO_GIT_URL = 'https://github.com/openasocket/Hipster.git';
+const MAX_PRESENCE_LINE_BYTES = 4096;
 
 const SYNC_ITEMS = [
   'AGENTS.md',
   'README.md',
   'SPEC.md',
   'CREW_PROTOCOL.md',
+  'crew-persona.json',
   'package.json',
   'plugin.json',
   'gemini-extension.json',
   '.mcp.json',
+  '.crew',
   '.claude-plugin',
   '.codex-plugin',
   '.github',
@@ -179,7 +184,7 @@ function mergeGrokEnabledPluginsToml(tomlContent, pluginId) {
       const matches = trimmed.match(/"([^"]+)"|'([^']+)'/g) || [];
       for (const m of matches) {
         const clean = m.slice(1, -1).trim();
-        if (clean) collected.add(clean);
+        if (clean && /^[a-z0-9-]+$/.test(clean)) collected.add(clean);
       }
       if (inEnabledArray && trimmed.includes(']')) {
         inEnabledArray = false;
@@ -609,6 +614,95 @@ function provisionEnvironmentTooling(options = {}) {
   };
 }
 
+function readAndValidatePersonaManifest(rootDir = ROOT) {
+  const manifestPath = path.join(rootDir, 'crew-persona.json');
+  const rawText = fs.readFileSync(manifestPath, 'utf8');
+  const parsed = JSON.parse(rawText);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('crew-persona.json must be a JSON object');
+  }
+  if (parsed.schemaVersion !== 1) {
+    throw new Error(`crew-persona.json schemaVersion must be 1, got ${JSON.stringify(parsed.schemaVersion)}`);
+  }
+  const checked = validatePersonaDescriptor(parsed, { rawText, fileName: `${parsed.id}.json` });
+  if (!checked.valid) {
+    throw new Error(`Invalid crew-persona.json: ${checked.reason}`);
+  }
+  if (!Array.isArray(parsed.skills) || parsed.skills.length === 0) {
+    throw new Error('crew-persona.json must declare a non-empty skills array');
+  }
+  if (typeof parsed.memoryNamespace !== 'string' || !parsed.memoryNamespace.trim()) {
+    throw new Error('crew-persona.json must declare memoryNamespace');
+  }
+  if (typeof parsed.installerScript !== 'string' || !parsed.installerScript.trim()) {
+    throw new Error('crew-persona.json must declare installerScript');
+  }
+  return parsed;
+}
+
+function registerPersonaPresence(options = {}) {
+  const env = options.env || process.env;
+  const dryRun = Boolean(options.dryRun);
+  const rootDir = options.rootDir || ROOT;
+  const manifest = readAndValidatePersonaManifest(rootDir);
+
+  const crewDir = getCrewConfigDir(env);
+  const registryDir = path.join(crewDir, 'registry');
+  const personasDir = path.join(registryDir, 'personas');
+  const descriptorPath = path.join(personasDir, `${manifest.id}.json`);
+  const presencePath = path.join(registryDir, 'presence.jsonl');
+
+  if (dryRun) {
+    return {
+      dryRun: true,
+      registered: false,
+      id: manifest.id,
+      handle: manifest.handle,
+      version: manifest.version,
+      pipelinePriority: manifest.pipelinePriority,
+      storeFile: manifest.storeFile,
+      crewConfigDir: crewDir,
+      descriptorPath,
+      presencePath,
+      action: `would register ${manifest.id} -> ${descriptorPath} (+ presence.jsonl)`,
+    };
+  }
+
+  // Atomic drop-in write of ONLY this persona's descriptor (tmp + rename)
+  atomicWriteJson(descriptorPath, manifest, 0o600);
+
+  const presenceEvent = {
+    tsIso: new Date().toISOString(),
+    event: 'installed',
+    id: manifest.id,
+    handle: manifest.handle,
+    version: manifest.version,
+    pipelinePriority: manifest.pipelinePriority,
+    storeFile: manifest.storeFile,
+  };
+  const line = JSON.stringify(presenceEvent).replace(/[\r\n]+/g, ' ');
+  if (Buffer.byteLength(line + '\n', 'utf8') >= MAX_PRESENCE_LINE_BYTES) {
+    throw new Error(`presence.jsonl event exceeds ${MAX_PRESENCE_LINE_BYTES} bytes`);
+  }
+  fs.mkdirSync(registryDir, { recursive: true, mode: 0o700 });
+  fs.appendFileSync(presencePath, line + '\n', { encoding: 'utf8', mode: 0o600 });
+
+  return {
+    dryRun: false,
+    registered: true,
+    id: manifest.id,
+    handle: manifest.handle,
+    version: manifest.version,
+    pipelinePriority: manifest.pipelinePriority,
+    storeFile: manifest.storeFile,
+    crewConfigDir: crewDir,
+    descriptorPath,
+    presencePath,
+    event: presenceEvent,
+    action: `registered ${manifest.id} -> ${descriptorPath}`,
+  };
+}
+
 function syncAllHarnesses(options = {}) {
   const env = options.env || process.env;
   const dryRun = Boolean(options.dryRun);
@@ -643,12 +737,14 @@ function syncAllHarnesses(options = {}) {
   ];
 
   const envProvision = provisionEnvironmentTooling({ env, dryRun, installBrowser });
+  const registry = registerPersonaPresence({ env, dryRun });
 
   return {
     version,
     platform: `${process.platform} (${os.arch()})`,
     dryRun,
     results,
+    registry,
     tooling: envProvision.tooling,
     capabilities: envProvision.capabilities,
   };
@@ -667,6 +763,10 @@ function formatSyncReport(report) {
   lines.push('─'.repeat(86));
   const updatedCount = report.results.filter((r) => r.detected).length;
   lines.push(`  Harnesses updated : ${updatedCount} / ${report.results.length} compatible agent harnesses detected`);
+  if (report.registry) {
+    const regIcon = report.registry.registered ? '✓' : '○';
+    lines.push(`  ${regIcon} Crew Presence     : ${report.registry.action}`);
+  }
 
   if (Array.isArray(report.capabilities) && report.capabilities.length > 0) {
     lines.push('');
@@ -699,6 +799,8 @@ if (require.main === module) {
 module.exports = {
   findBinaryOnPath,
   mergeGrokEnabledPluginsToml,
+  readAndValidatePersonaManifest,
+  registerPersonaPresence,
   provisionEnvironmentTooling,
   syncAllHarnesses,
   formatSyncReport,

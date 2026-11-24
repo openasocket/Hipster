@@ -10,10 +10,30 @@ const vm = require('vm');
 const http = require('http');
 const { createHash } = require('crypto');
 const { execFileSync, spawn, spawnSync } = require('child_process');
-const { CREW_PIPELINE_ORDER, CREW_STORE_FILES } = require('./ensemble');
-const { normalizePersona, personaDisplayName, DEFAULT_PERSONA, configBase, readGuardStats } = require('./lib');
+const { CREW_PIPELINE_ORDER, CREW_STORE_FILES, loadPersonaRegistry } = require('./ensemble');
+const {
+  normalizePersona,
+  personaDisplayName,
+  DEFAULT_PERSONA,
+  configBase,
+  readGuardStats,
+  SENSITIVE_TEXT,
+  findSensitiveMatch,
+  sanitizeText,
+  sanitizeStringList,
+  atomicWriteJson,
+} = require('./lib');
+const {
+  isValidBrandSlug,
+  normalizeBrandSlug,
+  normalizeBrandMode,
+  readBrandProfile,
+  verifyArtifactFileAgainstBrand,
+  formatBrandContext,
+} = require('./brand');
 
 const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1500);
+const MAX_JSONL_LINE_BYTES = 4096;
 
 const ALLOWED_SURFACES = new Set(['website', 'app', 'hybrid', 'cli']);
 const ALLOWED_POLARITIES = new Set(['light', 'dark', 'adaptive', 'chromatic']);
@@ -40,8 +60,17 @@ const ALLOWED_GLASS_STATUS = new Set([
 
 const ALLOWED_PROOF_STATUS = new Set(['passed', 'failed', 'pending']);
 
-// Patterns that must always be censored from .hipster.json and .rainmaker-inbox.jsonl.
-const SENSITIVE_TEXT = /(?:https?:\/\/\S+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\w.+-]+@[\w-]+\.[\w.-]+\b|\b[\w-]+\.(?:internal|corp|local|lan|amazonaws\.com|rds\.amazonaws\.com|svc\.cluster\.local)\b|\/(?:Users|home|private|var\/folders)\/\S+|[A-Za-z]:\\\S+|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{20,})\b)/gi;
+const ALLOWED_HIPSTER_JSON_KEYS = new Set([
+  'shared',
+  'persona',
+  'activeFlow',
+  'glassStatus',
+  'brand',
+  'brandMode',
+  'designInvariants',
+  'frictionRemoved',
+  'liveProofs',
+]);
 
 const DEFAULT_INVARIANTS = [
   'Primary insight and next action are unmistakable within 5 seconds on cold start',
@@ -49,26 +78,6 @@ const DEFAULT_INVARIANTS = [
   'All 5 UI states (empty, loading, partial, populated, error) are finished with actionable human copy',
   'Every generated or inline HTML <script> block compiles cleanly via new vm.Script()',
 ];
-
-function sanitizeText(value, maxLen = 180) {
-  if (typeof value !== 'string') return '';
-  return value
-    .replace(SENSITIVE_TEXT, '[redacted]')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
-    .slice(0, maxLen);
-}
-
-function sanitizeStringList(list, maxItems = 16, maxLen = 180) {
-  if (!Array.isArray(list)) return [];
-  const out = [];
-  for (const item of list) {
-    const clean = sanitizeText(String(item || ''), maxLen);
-    if (clean && !out.includes(clean) && out.length < maxItems) out.push(clean);
-  }
-  return out;
-}
 
 function sanitizeLiveProofs(list, maxItems = 16) {
   if (!Array.isArray(list)) return [];
@@ -98,7 +107,10 @@ function sanitizeProjectConfig(cfg = {}) {
   const frictionRemoved = sanitizeStringList(cfg.frictionRemoved);
   const liveProofs = sanitizeLiveProofs(cfg.liveProofs);
 
-  return {
+  const brand = cfg.brand ? normalizeBrandSlug(cfg.brand) : '';
+  const brandMode = brand ? normalizeBrandMode(cfg.brandMode, 'strict') : 'off';
+
+  const result = {
     shared: cfg.shared !== false,
     persona,
     activeFlow: sanitizeText(cfg.activeFlow || '5-second hierarchy + 5 interaction states + live-glass vm.Script gate', 180),
@@ -107,40 +119,63 @@ function sanitizeProjectConfig(cfg = {}) {
     frictionRemoved,
     liveProofs,
   };
+  if (brand) {
+    result.brand = brand;
+    result.brandMode = brandMode;
+  }
+  return result;
 }
 
 function checkHipsterJson(text) {
+  const raw = String(text || '');
+  if (raw.includes('\r')) {
+    return 'CRLF (\\r) line endings are forbidden in .hipster.json — use LF-only (\\n)';
+  }
   let parsed;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(raw);
   } catch {
     return 'invalid JSON in .hipster.json';
   }
-  const raw = String(text || '');
-  SENSITIVE_TEXT.lastIndex = 0;
-  const m = SENSITIVE_TEXT.exec(raw);
-  SENSITIVE_TEXT.lastIndex = 0;
-  if (m) {
-    return `sensitive value or absolute path/URL ("${m[0].slice(0, 24)}...") in .hipster.json. Store only sanitized UX/DX invariants, relative paths, and live-glass proofs`;
+  const hit = findSensitiveMatch(raw);
+  if (hit) {
+    return `sensitive ${hit.kind} (${hit.view} view) in .hipster.json. Store only sanitized UX/DX invariants, relative paths, and live-glass proofs`;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return '.hipster.json must be a JSON object';
+  }
+  for (const key of Object.keys(parsed)) {
+    if (!ALLOWED_HIPSTER_JSON_KEYS.has(key)) {
+      return `disallowed key "${key}" in .hipster.json (store corporate brand palettes, fonts, logos, and sources locally in ~/.config/hipster/brands/<slug>.json via /hipster brand ingest)`;
+    }
+  }
+  if (parsed.brand !== undefined && parsed.brand !== '' && !isValidBrandSlug(parsed.brand)) {
+    return `invalid brand slug "${String(parsed.brand).slice(0, 32)}" in .hipster.json (use lowercase alphanumeric and hyphens only)`;
+  }
+  if (parsed.brandMode !== undefined && !['strict', 'flexible', 'off'].includes(String(parsed.brandMode).toLowerCase())) {
+    return 'invalid brandMode in .hipster.json (must be strict, flexible, or off)';
   }
   return null;
 }
 
 function checkCrewStoreJson(rawText, fileName = '') {
-  const s = String(rawText || '').trim();
+  const raw = String(rawText || '');
+  if (raw.includes('\r')) {
+    return 'CRLF (\\r) line endings are forbidden — use LF-only (\\n)';
+  }
+  const s = raw.trim();
   if (!s) return 'empty crew store file';
-  SENSITIVE_TEXT.lastIndex = 0;
-  const m = SENSITIVE_TEXT.exec(s);
-  SENSITIVE_TEXT.lastIndex = 0;
-  if (m) {
-    return 'contains a URL, internal hostname, IP address, email, secret, or absolute local path';
+  const hit = findSensitiveMatch(s);
+  if (hit) {
+    return `contains sensitive ${hit.kind} (${hit.view} view) — URLs, internal hostnames, IPs, emails, secrets, and absolute local paths are forbidden`;
   }
   if (String(fileName).endsWith('.jsonl')) {
     const lines = s.split('\n').map((l) => l.trim()).filter(Boolean);
     for (let i = 0; i < lines.length; i++) {
+      const bytes = Buffer.byteLength(lines[i] + '\n', 'utf8');
+      if (bytes >= MAX_JSONL_LINE_BYTES) {
+        return `JSONL line ${i + 1} is ${bytes} bytes (must be strictly < ${MAX_JSONL_LINE_BYTES} bytes)`;
+      }
       let row;
       try { row = JSON.parse(lines[i]); } catch { return `invalid JSONL on line ${i + 1}`; }
       if (!row || typeof row !== 'object' || Array.isArray(row)) return `line ${i + 1} must be a JSON object`;
@@ -848,6 +883,8 @@ function writeProjectConfig(root = process.cwd(), patch = {}, env = process.env)
     persona: patch.persona !== undefined ? patch.persona : existing.persona,
     activeFlow: patch.activeFlow !== undefined ? patch.activeFlow : existing.activeFlow,
     glassStatus: patch.glassStatus !== undefined ? patch.glassStatus : existing.glassStatus,
+    brand: patch.brand !== undefined ? patch.brand : existing.brand,
+    brandMode: patch.brandMode !== undefined ? patch.brandMode : existing.brandMode,
     designInvariants: nextInvariants,
     frictionRemoved: nextFriction,
     liveProofs: nextProofs,
@@ -875,14 +912,16 @@ function writeProjectConfig(root = process.cwd(), patch = {}, env = process.env)
   return merged;
 }
 
-function readCrewPeerStores(root = process.cwd()) {
+function readCrewPeerStores(root = process.cwd(), env = process.env) {
   const peers = {};
-  for (const [key, relFile] of Object.entries(CREW_PEER_FILES)) {
-    const fp = path.join(root, relFile);
+  const registry = loadPersonaRegistry(env);
+  for (const desc of registry.personas) {
+    if (desc.id === 'hipster') continue;
+    const fp = path.join(root, desc.storeFile);
     if (!fs.existsSync(fp)) continue;
     try {
       const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) peers[key] = parsed;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) peers[desc.id] = parsed;
     } catch { /* ignore malformed peer store */ }
   }
   const inboxPath = path.join(root, RAINMAKER_INBOX_FILE);
@@ -903,8 +942,8 @@ function readCrewPeerStores(root = process.cwd()) {
   return { peers, inboxPending };
 }
 
-function formatCrewContext(root = process.cwd()) {
-  const { peers, inboxPending } = readCrewPeerStores(root);
+function formatCrewContext(root = process.cwd(), env = process.env) {
+  const { peers, inboxPending } = readCrewPeerStores(root, env);
   const parts = [];
   if (peers.headhoncho) {
     const hh = peers.headhoncho;
@@ -1128,10 +1167,7 @@ function writeTasteProfile(patch = {}, env = process.env) {
     updatedAt: new Date().toISOString(),
   });
 
-  fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
-  const tmp = `${fp}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
-  fs.renameSync(tmp, fp);
+  atomicWriteJson(fp, next, 0o600);
   return next;
 }
 
@@ -1243,13 +1279,17 @@ function formatProjectContext(root = process.cwd(), env = process.env, options =
       lines.push(`Latest Glass Proof [${cfg.liveProofs.length} total]: ${last.flow} (${last.surface} -> ${last.status})`);
     }
   } else {
-    lines.push('Hipster Store: uninitialized (use /hipster verify, /hipster persona samuel|samantha, or /hipster flow <text> to save .hipster.json)');
+    lines.push('Hipster Store: uninitialized (/hipster verify | persona | brand | memory)');
+  }
+  if (cfg && cfg.brand) {
+    const brandLine = formatBrandContext(cfg.brand, cfg.brandMode || 'strict', env);
+    if (brandLine) lines.push(brandLine);
   }
   const tasteLine = formatTasteContext(env);
   if (tasteLine) lines.push(tasteLine);
   lines.push(formatToolingSummaryLine(env));
   if (options.includeCrew !== false) {
-    const crew = formatCrewContext(root);
+    const crew = formatCrewContext(root, env);
     if (crew) lines.push(crew);
   }
   return lines.join('\n').slice(0, CONTEXT_BUDGET);
@@ -1264,12 +1304,16 @@ function formatGainSummary(root = process.cwd(), env = process.env) {
   const taste = readTasteProfile(env);
   const rut = detectStylisticRut(taste);
   const tasteSummary = `${taste.inclinations.length} inclination(s), ${taste.avoids.length} avoid(s), ${taste.references.length} ref(s), ${taste.recentDirections.length} recent • ${rut.inRut ? 'ROTATE (' + rut.rotateAwayFrom.join(', ') + ')' : 'anti-rut fresh'}`;
+  const brandSummary = cfg.brand
+    ? `${cfg.brand} (${cfg.brandMode || 'strict'})`
+    : 'unbound (flexible art direction + user taste active)';
   return [
     `Hipster (Slick Sammy) UX/DX & Live-Glass Scoreboard`,
     '─'.repeat(72),
     `  Persona & Store     : ${personaDisplayName(cfg.persona)} (${cfg.shared === false ? 'local store' : '.hipster.json shared'})`,
     `  Active Flow         : ${cfg.activeFlow}`,
     `  Glass Status        : ${cfg.glassStatus}`,
+    `  Active Brand Kit    : ${brandSummary}`,
     `  Design Invariants   : ${cfg.designInvariants.length} active`,
     `  User Taste Profile  : ${tasteSummary}`,
     `  Friction Removed    : ${cfg.frictionRemoved.length} recorded item(s)`,
@@ -1320,6 +1364,7 @@ module.exports = {
   formatGainSummary,
   CREW_PEER_FILES,
   RAINMAKER_INBOX_FILE,
+  MAX_JSONL_LINE_BYTES,
   ALLOWED_GLASS_STATUS,
   ALLOWED_SURFACES,
   ALLOWED_POLARITIES,
@@ -1345,11 +1390,28 @@ if (require.main === module) {
       const portArg = args.find((a) => /^\d+$/.test(a));
       const res = await probeDesktopCdpPort(portArg ? Number(portArg) : 9222);
       process.stdout.write(JSON.stringify(res, null, 2) + '\n');
-    } else if (args.includes('--verify')) {
+    } else if (args.includes('--verify-brand')) {
       const target = args.find((a) => !a.startsWith('-')) || '';
-      const res = verifyFileOrDirScripts(target, process.cwd());
+      const cfg = readProjectConfig(process.cwd(), process.env);
+      const prof = cfg && cfg.brand ? readBrandProfile(cfg.brand, process.env) : null;
+      const mode = (cfg && cfg.brandMode) || 'strict';
+      const res = verifyArtifactFileAgainstBrand(target, prof, mode, process.cwd());
       process.stdout.write(JSON.stringify(res, null, 2) + '\n');
       process.exitCode = res.valid ? 0 : 1;
+    } else if (args.includes('--verify')) {
+      const target = args.find((a) => !a.startsWith('-')) || '';
+      if (/\.(?:pptx|potx|docx|dotx|pdf)$/i.test(target)) {
+        const cfg = readProjectConfig(process.cwd(), process.env);
+        const prof = cfg && cfg.brand ? readBrandProfile(cfg.brand, process.env) : null;
+        const mode = (cfg && cfg.brandMode) || 'strict';
+        const res = verifyArtifactFileAgainstBrand(target, prof, mode, process.cwd());
+        process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+        process.exitCode = res.valid ? 0 : 1;
+      } else {
+        const res = verifyFileOrDirScripts(target, process.cwd());
+        process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+        process.exitCode = res.valid ? 0 : 1;
+      }
     } else {
       process.stdout.write(formatProjectContext(process.cwd()) + '\n');
     }
