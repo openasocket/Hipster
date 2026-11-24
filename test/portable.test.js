@@ -145,11 +145,27 @@ test('core ruleset parity, line limits, required gates, and forbidden terms', ()
     'Anti-Rut',
     'Remove AI Slop',
     'Local Brand Systems',
+    'CREW_PORT_BASE',
+    'INV-LLM-07',
+    'verbatim',
+    'hipster-verifier',
   ];
 
   for (const phrase of requiredPhrases) {
     assert.ok(skillRaw.includes(phrase), `skills/hipster/SKILL.md missing: ${phrase}`);
     assert.ok(agents.includes(phrase), `AGENTS.md missing: ${phrase}`);
+  }
+
+  const verifySkill = readText('skills/hipster-verify/SKILL.md');
+  const verifierAgent = readText('agents/hipster-verifier.md');
+  for (const docPair of [
+    ['skills/hipster-verify/SKILL.md', verifySkill],
+    ['agents/hipster-verifier.md', verifierAgent],
+  ]) {
+    const [docName, content] = docPair;
+    for (const reqPhrase of ['CREW_PORT_BASE', 'INV-LLM-07', '[CREW-PUSHBACK', 'different model family', 'Exit code']) {
+      assert.ok(content.includes(reqPhrase), `${docName} missing operational upgrade phrase: ${reqPhrase}`);
+    }
   }
 
   const forbidden = [

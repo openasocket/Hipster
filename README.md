@@ -118,9 +118,10 @@ And enforces the **Three Gates of Hipster** from line one:
 
 ### Branch 3 — Live-Glass E2E Browser, Mobile, Desktop & Terminal Verification ([`/hipster-verify`](skills/hipster-verify/SKILL.md))
 - **Inline `<script>` `vm.Script` Compilation Gate:** Extracts every inline `<script>` block (including ESM `type="module"`) from HTML files and template outputs and compiles it via Node's `new vm.Script()` with exact HTML line-number reporting.
+- **Worktree `CREW_PORT_BASE` Isolation & Verbatim Proof (`INV-LLM-07`):** Binds live UI servers, Headless Chrome DOM/mobile checks, and desktop CDP probes to the worktree's allocated `CREW_PORT_BASE` (never fixed `:3000`/`:1420`/`:9222`), fails closed on out-of-range loopback ports inside a worktree, attaches raw pasted command output + exit codes (never summarized claims), prefers cross-model-family `hipster-verifier` when `>= 2` families are configured, and caps UX review↔fix loops at max 3 rounds before escalating one `[CREW-PUSHBACK]` card.
 - **Headless Chrome Desktop (`1440x900`) & Mobile (`390x844`) Live-DOM Runner:** Spawns local Chrome/Chromium in `--headless=new --dump-dom` mode with zero npm dependencies (`node hooks/glass.js --verify-dom` and `--verify-mobile`) to verify rendered DOM containers, trap uncaught `SyntaxError`/`ReferenceError`/`TypeError` console crashes, and audit mobile `<meta name="viewport">` and `a11y` attributes.
 - **Interactive Chrome DevTools MCP (`chrome-devtools-mcp`):** Auto-provisioned via [`.mcp.json`](.mcp.json) and harness configs for interactive DOM snapshots, theme switcher verification, drawer clicks, network inspection, and Core Web Vitals (`a11y-debugging`, `debug-optimize-lcp`).
-- **Native Mobile Simulator & Desktop CDP Probes:** Auto-discovers macOS iOS Simulator (`xcrun simctl`), Android (`adb`), loopback Electron/Chromium desktop CDP (`node hooks/glass.js --verify-desktop 9222`), and native macOS `osascript` + `screencapture`.
+- **Native Mobile Simulator & Desktop CDP Probes:** Auto-discovers macOS iOS Simulator (`xcrun simctl`), Android (`adb`), loopback Electron/Chromium desktop CDP (`node hooks/glass.js --verify-desktop [port]` — defaulting to `CREW_PORT_BASE` when set, else `9222`), and native macOS `osascript` + `screencapture`.
 
 ---
 
@@ -209,12 +210,19 @@ And enforces the **Three Gates of Hipster** from line one:
 When peer stores exist in a workspace, [`hooks/session-start.js`](hooks/session-start.js) and [`hooks/subagent-start.js`](hooks/subagent-start.js) automatically inject a compact `Crew Peers [active]` summary so Slick Sammy obeys Value Val's `activeOutcome` and `cutline`, Decomp Danny's `invariants`, and Ashy Larry's `load` target. Out-of-scope UX/DX friction discovered during verification is appended to `.rainmaker-inbox.jsonl` via `appendCrewInboxProposal()`, and completed tasks emit the deterministic wire handoff envelope:
 
 ```text
-[HIPSTER-VERIFIED id=VAL-01 surface=dashboard.html+cli status=PASS]
+[HIPSTER-VERIFIED id=VAL-01 surface=dashboard.html+cli port=CREW_PORT_BASE round=1/3 verifier_family=cross-family status=PASS]
 Verified 2-realm topology switcher pills display live file counts across adaptive light and dark polarity tokens, inter-module flow summary renders cleanly in #topo-summary, and inline script compiles with zero syntax errors.
 
 User flow verified: 1-click toggle between 🛡️ Security Trust Boundaries and 🏗️ System Architecture & Flow + row click drawer.
 Friction removed: Surfaced directed inter-module flows directly in the topology subtitle without extra clicks.
-Glass/CLI proof: vm.Script compilation + 4,562-session payload verified on dashboard.html.
+Glass/CLI proof:
+- Command: `node hooks/glass.js --verify dashboard.html`
+- Port binding: `CREW_PORT_BASE=15020`
+- Exit code: `0`
+- Verbatim output:
+```text
+{"valid":true,"filesChecked":1,"scriptsChecked":1,"errors":[]}
+```
 ```
 
 ### VIBES Protocol (`.ai-audit/`) Integration ([itsavibe.ai](https://www.itsavibe.ai))

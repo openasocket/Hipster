@@ -14,6 +14,9 @@ const {
   verifyLiveGlassSurface,
   auditStaticHtmlUxAndA11y,
   auditLocalHtmlImageAssets,
+  resolveWorktreePortBase,
+  checkWorktreeUrlPortIsolation,
+  probeDesktopCdpPort,
   detectGlassTooling,
   formatToolingSummaryLine,
   readProjectConfig,
@@ -764,4 +767,125 @@ test('13-Persona Crew Universe Ensemble: canonical pipeline order, HeadHoncho le
     check('Write', { file_path: '.rainmaker-inbox.jsonl', content: '{"id":"hp-1","from":"hipster","summary":"clean UX finding"}\n' }, 'full'),
     null
   );
+});
+
+test('Crew Operational Upgrade: CREW_PORT_BASE worktree port isolation, fail-closed hardcoded port rejection, and verbatim exit-code metadata', async () => {
+  const http = require('http');
+
+  // 1. resolveWorktreePortBase validates port bounds cleanly
+  assert.strictEqual(resolveWorktreePortBase({}), null);
+  assert.strictEqual(resolveWorktreePortBase({ CREW_PORT_BASE: '' }), null);
+  assert.strictEqual(resolveWorktreePortBase({ CREW_PORT_BASE: '80' }), null);
+  assert.strictEqual(resolveWorktreePortBase({ CREW_PORT_BASE: '70000' }), null);
+  assert.strictEqual(resolveWorktreePortBase({ CREW_PORT_BASE: 'abc' }), null);
+  assert.strictEqual(resolveWorktreePortBase({ CREW_PORT_BASE: '15020' }), 15020);
+
+  // 2. checkWorktreeUrlPortIsolation blocks hardcoded :3000/:1420 when CREW_PORT_BASE is active
+  assert.strictEqual(checkWorktreeUrlPortIsolation('http://127.0.0.1:3000/', {}).ok, true);
+  const wtEnv = { CREW_PORT_BASE: '15020' };
+  const bad3000 = checkWorktreeUrlPortIsolation('http://localhost:3000/dashboard', wtEnv);
+  assert.strictEqual(bad3000.ok, false);
+  assert.match(bad3000.message, /15020-15039/);
+  const bad1420 = checkWorktreeUrlPortIsolation('http://127.0.0.1:1420/', wtEnv);
+  assert.strictEqual(bad1420.ok, false);
+  assert.strictEqual(checkWorktreeUrlPortIsolation('http://127.0.0.1:15019/', wtEnv).ok, false);
+  assert.strictEqual(checkWorktreeUrlPortIsolation('http://127.0.0.1:15040/', wtEnv).ok, false);
+  assert.strictEqual(checkWorktreeUrlPortIsolation('http://127.0.0.1:15020/', wtEnv).ok, true);
+  assert.strictEqual(checkWorktreeUrlPortIsolation('http://localhost:15039/app', wtEnv).ok, true);
+
+  // 3. verifyLiveGlassSurface fails closed on hardcoded shared ports inside a worktree and honors CREW_PORT_BASE
+  const dir = tmpState();
+  const failRes = verifyLiveGlassSurface('http://127.0.0.1:3000/', { root: dir, env: wtEnv, skipBrowser: true });
+  assert.strictEqual(failRes.valid, false);
+  assert.strictEqual(failRes.exitCode, 1);
+  assert.strictEqual(failRes.worktreePortBase, 15020);
+  assert.strictEqual(failRes.errors[0].kind, 'worktree-port-mismatch');
+
+  const okUrlRes = verifyLiveGlassSurface('http://127.0.0.1:15020/', { root: dir, env: wtEnv, skipBrowser: true });
+  assert.strictEqual(okUrlRes.valid, true);
+  assert.strictEqual(okUrlRes.exitCode, 0);
+  assert.strictEqual(okUrlRes.worktreePortBase, 15020);
+
+  const defaultTargetRes = verifyLiveGlassSurface('', { root: dir, env: wtEnv, skipBrowser: true });
+  assert.strictEqual(defaultTargetRes.valid, true);
+  assert.strictEqual(defaultTargetRes.exitCode, 0);
+  assert.strictEqual(defaultTargetRes.worktreePortBase, 15020);
+
+  // 4. probeDesktopCdpPort rejects hardcoded :9222 inside a worktree and defaults to CREW_PORT_BASE
+  const blockedCdp = await probeDesktopCdpPort(9222, 500, wtEnv);
+  assert.strictEqual(blockedCdp.reachable, false);
+  assert.strictEqual(blockedCdp.portIsolated, false);
+  assert.match(blockedCdp.error, /15020-15039/);
+
+  // Bind an ephemeral loopback server and treat its port as CREW_PORT_BASE for live CDP probe
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/json/list') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify([{ type: 'page', title: 'Crew Worktree Preview' }]));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const livePort = srv.address().port;
+  try {
+    const liveWtEnv = { CREW_PORT_BASE: String(livePort) };
+    const liveCdp = await probeDesktopCdpPort(undefined, 1500, liveWtEnv);
+    assert.strictEqual(liveCdp.reachable, true);
+    assert.strictEqual(liveCdp.port, livePort);
+    assert.strictEqual(liveCdp.worktreePortBase, livePort);
+    assert.strictEqual(liveCdp.portIsolated, true);
+    assert.strictEqual(liveCdp.targetCount, 1);
+    assert.strictEqual(liveCdp.targets[0].title, 'Crew Worktree Preview');
+
+    // CLI --verify-desktop with no port arg honors CREW_PORT_BASE (use async spawn so parent HTTP server answers!)
+    const { spawn } = require('child_process');
+    const cliCdp = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [path.join(HOOKS, 'glass.js'), '--verify-desktop'], {
+        env: { ...process.env, CREW_PORT_BASE: String(livePort) },
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => { stdout += d; });
+      child.stderr.on('data', (d) => { stderr += d; });
+      child.on('error', reject);
+      child.on('close', (status) => resolve({ status, stdout, stderr }));
+    });
+    assert.strictEqual(cliCdp.status, 0, cliCdp.stderr);
+    const parsedCdp = JSON.parse(cliCdp.stdout);
+    assert.strictEqual(parsedCdp.reachable, true);
+    assert.strictEqual(parsedCdp.port, livePort);
+
+    // CLI --verify-desktop 9222 fails closed with exit 1 when CREW_PORT_BASE is active
+    const cliBadCdp = spawnSync(process.execPath, [path.join(HOOKS, 'glass.js'), '--verify-desktop', '9222'], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { ...process.env, CREW_PORT_BASE: String(livePort) },
+    });
+    assert.strictEqual(cliBadCdp.status, 1);
+    assert.strictEqual(JSON.parse(cliBadCdp.stdout).portIsolated, false);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+
+  // 5. formatProjectContext surfaces Worktree Port Base only when CREW_PORT_BASE is set, and /hipster verify records exitCode
+  const cfgHome = tmpState();
+  const baseEnv = { ...process.env, XDG_CONFIG_HOME: cfgHome, HIPSTER_STATE_DIR: tmpState(), CREW_PORT_BASE: '' };
+  assert.ok(!formatProjectContext(dir, baseEnv).includes('Worktree Port Base:'));
+  assert.match(
+    formatProjectContext(dir, { ...baseEnv, CREW_PORT_BASE: '15020' }),
+    /Worktree Port Base: CREW_PORT_BASE=15020 \(slot 15020-15039/
+  );
+
+  const promptFail = run(
+    'prompt.js',
+    { session_id: 'WT-1', cwd: dir, prompt: '/hipster verify --dom http://127.0.0.1:3000/' },
+    { ...baseEnv, CREW_PORT_BASE: '15020' }
+  );
+  assert.match(promptFail.hookSpecificOutput.additionalContext, /Verification FAILED \(exit 1\)/);
+  const storedCfg = readProjectConfig(dir, baseEnv);
+  assert.strictEqual(storedCfg.glassStatus, 'failed');
+  assert.strictEqual(storedCfg.liveProofs[0].exitCode, 1);
+  assert.ok(!JSON.stringify(storedCfg).includes('127.0.0.1'), '.hipster.json must remain strictly censored');
 });
