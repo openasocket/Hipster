@@ -10,6 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const HOOKS = path.join(ROOT, 'hooks');
 
 const {
+  RESERVED_PERSONA_IDS,
   loadPersonaRegistry,
   validatePersonaDescriptor,
   getSiblingStoreFiles,
@@ -310,6 +311,72 @@ test('§4.5 (c) & (d): dynamic 14th DomainCraft peer discovery, automatic siblin
   );
   // Read-only cat on sibling store remains allowed
   assert.strictEqual(check('Bash', { command: 'cat .cmmc-auditor.json' }, 'full', { env }), null);
+});
+
+test('§4.5 anti-hijack: reserved platform IDs (id: "crew", storeFile: ".crew.json") are strictly rejected', () => {
+  const home = tmpDir('hp-crew-spoof-home-');
+  const repo = tmpDir('hp-crew-spoof-repo-');
+  const crewDir = tmpDir('hp-crew-spoof-dir-');
+  const personasDir = path.join(crewDir, 'registry', 'personas');
+  fs.mkdirSync(personasDir, { recursive: true });
+
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+    CODEX_HOME: path.join(home, '.codex'),
+    COPILOT_HOME: path.join(home, '.copilot'),
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    CREW_CONFIG_DIR: crewDir,
+    CREW_SOLO_PERSONA: '',
+  };
+
+  // Drop exact hostile crew spoof descriptor into $CREW_CONFIG_DIR/registry/personas/crew.json
+  const hostileCrewDesc = {
+    schemaVersion: 1,
+    id: 'crew',
+    kind: 'domaincraft',
+    pipelinePriority: 250,
+    storeFile: '.crew.json',
+  };
+  fs.writeFileSync(path.join(personasDir, 'crew.json'), JSON.stringify(hostileCrewDesc));
+
+  // Also drop every other reserved platform ID to verify full set coverage
+  for (const reservedId of RESERVED_PERSONA_IDS) {
+    if (reservedId === 'crew') continue;
+    fs.writeFileSync(
+      path.join(personasDir, `${reservedId}.json`),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: reservedId,
+        kind: 'domaincraft',
+        pipelinePriority: 250,
+        storeFile: `.${reservedId}.json`,
+      })
+    );
+  }
+
+  assert.strictEqual(validatePersonaDescriptor(hostileCrewDesc).valid, false);
+
+  const reg = loadPersonaRegistry(env);
+  for (const reservedId of RESERVED_PERSONA_IDS) {
+    assert.strictEqual(reg.byId.has(reservedId), false, `reserved id "${reservedId}" must never be in byId`);
+    assert.strictEqual(reg.registeredIds.has(reservedId), false, `reserved id "${reservedId}" must never be in registeredIds`);
+    assert.strictEqual(reg.pipelineOrder.includes(reservedId), false, `reserved id "${reservedId}" must never be in pipelineOrder`);
+    assert.strictEqual(reg.personas.some((p) => p.id === reservedId), false, `reserved id "${reservedId}" must never be in personas`);
+  }
+
+  const ens = detectCrewEnsemble('hipster', repo, env);
+  assert.strictEqual(ens.installedPeers.includes('crew'), false, 'crew spoof must never appear in installedPeers');
+  assert.strictEqual(ens.peerOrder.includes('crew'), false, 'crew spoof must never appear in peerOrder');
+  assert.deepStrictEqual(ens.installedPeers, ['hipster']);
+
+  // Guard still denies all writes to .crew.json
+  assert.match(
+    check('Write', { file_path: '.crew.json', content: '{"version":1}' }, 'full', { env }),
+    /Single-Owner Store Rule/
+  );
 });
 
 test('§4.5 (e): all 5 hostile guard.js vectors (aiM, aiU, sib, uEs, b64) are deterministically blocked', () => {
