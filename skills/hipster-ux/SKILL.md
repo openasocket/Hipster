@@ -2,14 +2,15 @@
 name: hipster-ux
 description: >
   Audit or craft websites, applications, PowerPoint decks (PPTX), and Word/PDF
-  documents: 5-second visual hierarchy, invariant HID/UX psychology, local
-  corporate brand system enforcement (strict/flexible/off), flexible
-  reference-driven art direction (zero preset themes), user taste memory with
-  anti-rut rotation, AI-slop elimination, all 5 interaction states, inline
-  expansion drawers, and WCAG contrast/keyboard accessibility (a11y). Use for
-  /hipster-ux, "ux review", "design this site", "design this deck", "apply
-  brand", "a11y audit", "remove AI slop", "fix the layout", or "check UI
-  states".
+  documents—turning raw AI or corporate slop decks into boardroom-ready visual
+  masterpieces. Enforces 5-second visual hierarchy, invariant HID/UX psychology,
+  local corporate brand systems (strict/flexible/off), flexible reference-driven
+  art direction (zero preset themes), user taste memory with anti-rut rotation,
+  AI-slop elimination, all 5 interaction states, inline expansion drawers, and
+  WCAG contrast/keyboard accessibility (a11y). Use for /hipster-ux, "slop deck",
+  "fix my deck", "fix my slides", "presentation", "powerpoint", "pdf report",
+  "ux review", "design this site", "design this deck", "apply brand", "a11y
+  audit", "remove AI slop", "fix the layout", or "check UI states".
 argument-hint: "[--ci]"
 disable-model-invocation: true
 ---
@@ -31,7 +32,7 @@ Audit or craft any website, landing page, application screen, PowerPoint deck (`
    - Identify the surface mode and tailor hierarchy accordingly:
      - **Website / Brand / Editorial:** Above-the-fold value proposition and single primary CTA are unmistakable within `< 5s` without scrolling, promo clutter, or splash-loader delays; narrative sections vary rhythm and prove claims concretely.
      - **Application / Tool / Dashboard:** Primary metric/task state, active filter/workspace selection, and comparative baseline are legible within `< 5s` with `font-variant-numeric: tabular-nums` and crisp density.
-     - **Presentation (`PPTX`):** Pass the **5-Second Billboard Test**—every slide uses an action-title headline stating the *conclusion* (never a vague label like `"Overview"`), isolates 1 primary takeaway, limits content to `3–5` visual chunks (`<= 65` words on-slide; move deep detail into speaker notes or a companion Word/PDF brief), keeps body `>= 14–16pt` with `>= 0.5–0.6in` margins, highlights only the focal chart series in the brand accent color, and alternates slide archetypes (**Title Hero → Executive KPI Callout → Architecture/Flow Diagram → Split Comparison → Annotated Chart → Section Divider → Action Plan**) instead of consecutive bullet slides. Inherit the local `.pptx`/`.potx` master when present in the Brand Kit.
+     - **Presentation (`PPTX` — Slop Deck → Visual Masterpiece):** Take bullet-stuffed AI or corporate slop decks and rebuild them into boardroom-ready visual masterpieces that pass the **5-Second Billboard Test**—every slide uses an action-title headline stating the *conclusion* (never a vague label like `"Overview"`), isolates 1 primary takeaway, limits content to `3–5` visual chunks (`<= 65` words on-slide; move deep detail into speaker notes or a companion Word/PDF brief), keeps body `>= 14–16pt` with `>= 0.5–0.6in` margins, highlights only the focal chart series in the brand accent color, and alternates slide archetypes (**Title Hero → Executive KPI Callout → Architecture/Flow Diagram → Split Comparison → Annotated Chart → Section Divider → Action Plan**) instead of consecutive bullet slides. Inherit the local `.pptx`/`.potx` master when present in the Brand Kit and verify via `node hooks/glass.js --verify-brand`.
      - **Document (`DOCX` / `PDF`):** Inherit `.docx`/`.dotx` reference styles when present, or render PDFs from brand-tokenized semantic HTML + CSS `@page` via Headless Chrome `--print-to-pdf`. Enforce clean cover/running headers & footers, `>= 10.5–11pt` body at `45–75ch` measure, repeating table header rows, `break-inside: avoid` / `keep_together` (zero orphaned headings or split tables), and high print/projection contrast.
    - Apply **Gestalt grouping & Miller's/Hick's Laws**: chunk navigation/controls into `4–7` scannable items, isolate one primary CTA per focal region, and group by proximity and whitespace over border clutter.
 3. **Flexible Art Direction, Reference Synthesis & Anti-Rut Protocol (No Preset Themes).**
