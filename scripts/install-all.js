@@ -15,6 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { syncCursorHarness, mergeCursorHooksJson } = require('./cursor-sync');
 const { detectGlassTooling, writeEnvironmentManifest } = require('../hooks/glass');
 const { getCrewConfigDir, validatePersonaDescriptor } = require('../hooks/ensemble');
 const { atomicWriteJson } = require('../hooks/lib');
@@ -37,6 +38,8 @@ const SYNC_ITEMS = [
   '.mcp.json',
   '.crew',
   '.claude-plugin',
+  '.cursor-plugin',
+  'rules',
   '.codex-plugin',
   '.github',
   '.grok-plugin',
@@ -734,6 +737,7 @@ function syncAllHarnesses(options = {}) {
     syncGeminiCli(bins.gemini, home, version, opts),
     syncCopilotCli(bins.copilot, version, opts),
     ...syncPiAndOpenCode(bins, home, version, opts),
+    syncCursorHarness({ rootDir: ROOT, pluginId: 'hipster', version, env, home, dryRun, syncItems: SYNC_ITEMS }),
   ];
 
   const envProvision = provisionEnvironmentTooling({ env, dryRun, installBrowser });
@@ -797,6 +801,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  syncCursorHarness,
+  mergeCursorHooksJson,
   findBinaryOnPath,
   mergeGrokEnabledPluginsToml,
   readAndValidatePersonaManifest,
