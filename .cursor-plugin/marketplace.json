@@ -1,0 +1,17 @@
+{
+  "name": "hipster",
+  "owner": {
+    "name": "hipster contributors"
+  },
+  "metadata": {
+    "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
+    "version": "0.2.3"
+  },
+  "plugins": [
+    {
+      "name": "hipster",
+      "source": "./",
+      "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships."
+    }
+  ]
+}
