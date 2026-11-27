@@ -137,17 +137,30 @@ const PROTECTED_MEMORY_SHELL_RE = buildShellMutateRegex(
   '(?:enclaves\\/[^/\\s;&|\'"`<>()]+\\/)?memory\\/agents\\/[^/\\s;&|\'"`<>()]+\\/(?:preferences\\.jsonl|learned-skills(?:\\/|(?=[\\s;&|\'"`)]|$)))'
 );
 
+const ACTIVE_PERSONA_RE = /^[a-z][a-z0-9-]{0,31}$/;
+
+function getActiveCrewPersona(env = process.env) {
+  const raw = String((env && (env.CREW_PERSONA_ID || env.CREW_ACTIVE_PERSONA)) || '').trim().toLowerCase();
+  return ACTIVE_PERSONA_RE.test(raw) ? raw : '';
+}
+
 function getProtectedSiblingStoreFiles(env = process.env) {
-  const dynamicSiblings = getSiblingStoreFiles('hipster', env);
+  const storeOwner = getActiveCrewPersona(env) || 'hipster';
+  const dynamicSiblings = getSiblingStoreFiles(storeOwner, env);
   const protectedSet = new Set([CREW_MANIFEST_FILE, ...dynamicSiblings]);
-  protectedSet.delete(HIPSTER_STORE_FILE);
+  if (storeOwner === 'hipster') {
+    protectedSet.delete(HIPSTER_STORE_FILE);
+  }
   return protectedSet;
 }
 
 function isSiblingCrewStorePath(filePath, env = process.env) {
   const norm = normalizePosix(filePath).replace(/\/+$/, '');
   const base = path.posix.basename(norm);
-  if (base === HIPSTER_STORE_FILE || base === RAINMAKER_INBOX_FILE) return false;
+  const storeOwner = getActiveCrewPersona(env) || 'hipster';
+  if ((storeOwner === 'hipster' && base === HIPSTER_STORE_FILE) || base === RAINMAKER_INBOX_FILE) {
+    return false;
+  }
   return getProtectedSiblingStoreFiles(env).has(base);
 }
 

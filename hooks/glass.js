@@ -548,6 +548,197 @@ function formatToolingSummaryLine(env = process.env) {
 }
 
 // ---------------------------------------------------------------------------
+// Recursive Alpha-Composited WCAG 2.1 Contrast & Stray Overlay Audit Helpers
+// ---------------------------------------------------------------------------
+
+function parseCssColor(input) {
+  const s = String(input || '').trim();
+  if (!s) return null;
+  if (/^transparent$/i.test(s)) return { r: 0, g: 0, b: 0, a: 0 };
+  if (s.startsWith('#')) {
+    const hex = s.slice(1);
+    if (/^[0-9a-f]{3}$/i.test(hex)) {
+      return {
+        r: parseInt(hex[0] + hex[0], 16),
+        g: parseInt(hex[1] + hex[1], 16),
+        b: parseInt(hex[2] + hex[2], 16),
+        a: 1,
+      };
+    }
+    if (/^[0-9a-f]{6}$/i.test(hex)) {
+      return {
+        r: parseInt(hex.slice(0, 2), 16),
+        g: parseInt(hex.slice(2, 4), 16),
+        b: parseInt(hex.slice(4, 6), 16),
+        a: 1,
+      };
+    }
+    if (/^[0-9a-f]{8}$/i.test(hex)) {
+      return {
+        r: parseInt(hex.slice(0, 2), 16),
+        g: parseInt(hex.slice(2, 4), 16),
+        b: parseInt(hex.slice(4, 6), 16),
+        a: parseInt(hex.slice(6, 8), 16) / 255,
+      };
+    }
+    return null;
+  }
+  const m = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+  if (!m) return null;
+  let a = 1;
+  if (m[4] !== undefined) {
+    a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+  }
+  return {
+    r: Math.min(255, Math.max(0, parseFloat(m[1]) || 0)),
+    g: Math.min(255, Math.max(0, parseFloat(m[2]) || 0)),
+    b: Math.min(255, Math.max(0, parseFloat(m[3]) || 0)),
+    a: Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : 1,
+  };
+}
+
+// Porter-Duff source-over: out = fg * alpha + bg * (1 - alpha) for opaque bg.
+function compositeRgbaOver(fg, bg) {
+  const fa = Math.min(1, Math.max(0, Number(fg && fg.a) || 0));
+  const ba = Math.min(1, Math.max(0, Number(bg && bg.a) || 0));
+  const outA = fa + ba * (1 - fa);
+  if (outA <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+  return {
+    r: (fg.r * fa + bg.r * ba * (1 - fa)) / outA,
+    g: (fg.g * fa + bg.g * ba * (1 - fa)) / outA,
+    b: (fg.b * fa + bg.b * ba * (1 - fa)) / outA,
+    a: outA,
+  };
+}
+
+function compositeBackgroundChain(layersTopDown, base = { r: 255, g: 255, b: 255, a: 1 }) {
+  let acc = base;
+  const list = Array.isArray(layersTopDown) ? layersTopDown : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    acc = compositeRgbaOver(list[i], acc);
+  }
+  return acc;
+}
+
+function relativeLuminance(rgba) {
+  const lin = (v) => {
+    const s = Math.min(255, Math.max(0, Number(v) || 0)) / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(rgba.r) + 0.7152 * lin(rgba.g) + 0.0722 * lin(rgba.b);
+}
+
+function computeContrastRatio(fgInput, bgInput) {
+  const fg = typeof fgInput === 'string' ? parseCssColor(fgInput) : fgInput;
+  const bg = typeof bgInput === 'string' ? parseCssColor(bgInput) : bgInput;
+  if (!fg || !bg) return 0;
+  const effFg = fg.a < 1 ? compositeRgbaOver(fg, bg) : fg;
+  const l1 = relativeLuminance(effFg);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+// Self-contained browser audit IIFE for chrome-devtools MCP `evaluate_script`:
+// 1. Recursively alpha-composites translucent rgba() backgrounds over ancestor chains before WCAG AA contrast checks.
+// 2. Asserts zero unintended visible overlays/modals/drawers on initial cold render.
+// 3. Asserts scrollWidth <= innerWidth across the current view and every tab/nav view (especially 390x844 mobile).
+const LIVE_GLASS_AUDIT_SCRIPT = `(() => {
+  const parseRgba = (str) => {
+    if (!str || str === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+    const m = String(str).match(/rgba?\\(\\s*([\\d.]+)\\s*[,\\s]\\s*([\\d.]+)\\s*[,\\s]\\s*([\\d.]+)(?:\\s*[,/]\\s*([\\d.]+%?))?\\s*\\)/i);
+    if (!m) return null;
+    const a = m[4] === undefined ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+    return { r: +m[1], g: +m[2], b: +m[3], a: Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : 1 };
+  };
+  const compositeOver = (fg, bg) => {
+    const outA = fg.a + bg.a * (1 - fg.a);
+    if (outA <= 0) return { r: 0, g: 0, b: 0, a: 0 };
+    return {
+      r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / outA,
+      g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / outA,
+      b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / outA,
+      a: outA,
+    };
+  };
+  const relLum = (c) => {
+    const lin = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  };
+  const effectiveBg = (el) => {
+    const layers = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const cs = getComputedStyle(cur);
+      const bg = parseRgba(cs.backgroundColor);
+      const op = Number.isFinite(parseFloat(cs.opacity)) ? Math.min(1, Math.max(0, parseFloat(cs.opacity))) : 1;
+      if (bg && bg.a > 0) {
+        layers.push({ r: bg.r, g: bg.g, b: bg.b, a: bg.a * op });
+        if (bg.a * op >= 0.999) break;
+      }
+      cur = cur.parentElement;
+    }
+    let acc = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i--) acc = compositeOver(layers[i], acc);
+    return acc;
+  };
+  const labelOf = (el) => (el.tagName || 'el').toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/)[0] : '');
+  const contrastFailures = [];
+  for (const el of document.querySelectorAll('body *')) {
+    if (['SCRIPT', 'STYLE', 'META', 'LINK', 'NOSCRIPT', 'SVG', 'PATH'].includes(el.tagName)) continue;
+    const hasDirectText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent && n.textContent.trim().length > 0);
+    if (!hasDirectText) continue;
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    if (r.width <= 0 || r.height <= 0 || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0) continue;
+    const fg = parseRgba(cs.color);
+    if (!fg || fg.a <= 0) continue;
+    const bg = effectiveBg(el);
+    const effFg = fg.a < 1 ? compositeOver(fg, bg) : fg;
+    const l1 = relLum(effFg);
+    const l2 = relLum(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const fs = parseFloat(cs.fontSize) || 14;
+    const fw = parseInt(cs.fontWeight, 10) || 400;
+    const min = (fs >= 24 || (fs >= 18.66 && fw >= 700)) ? 3.0 : 4.5;
+    if (ratio + 0.005 < min) {
+      contrastFailures.push({ element: labelOf(el), text: (el.innerText || '').trim().slice(0, 40), ratio: +ratio.toFixed(2), required: min });
+    }
+  }
+  const strayVisibleOverlays = [];
+  for (const ov of document.querySelectorAll('[role="dialog"], dialog, [aria-modal="true"], .modal, .drawer, .overlay, .backdrop, .popover')) {
+    if (ov.hasAttribute('hidden') || ov.getAttribute('data-initial-visible') === 'true') continue;
+    const cs = getComputedStyle(ov);
+    const r = ov.getBoundingClientRect();
+    if (cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0 && r.width > 0 && r.height > 0) {
+      strayVisibleOverlays.push({ element: labelOf(ov), width: Math.round(r.width), height: Math.round(r.height), textLen: (ov.innerText || '').trim().length });
+    }
+  }
+  const measureOverflow = () => {
+    const sw = Math.max(Math.ceil(document.documentElement.scrollWidth || 0), Math.ceil((document.body && document.body.scrollWidth) || 0));
+    const iw = Math.ceil(window.innerWidth || 0);
+    return { scrollWidth: sw, innerWidth: iw, overflowPx: Math.max(0, sw - iw) };
+  };
+  const initialOverflow = measureOverflow();
+  const tabOverflows = [];
+  const tabs = Array.from(document.querySelectorAll('[role="tab"], nav button, .tab, .tabs button')).slice(0, 12);
+  for (const tab of tabs) {
+    try {
+      tab.click();
+      const m = measureOverflow();
+      if (m.overflowPx > 0) tabOverflows.push({ tab: (tab.innerText || tab.getAttribute('aria-label') || labelOf(tab)).trim().slice(0, 40), ...m });
+    } catch {}
+  }
+  return {
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    initialOverflow,
+    tabOverflows,
+    contrastFailures,
+    strayVisibleOverlays,
+    pass: initialOverflow.overflowPx === 0 && tabOverflows.length === 0 && contrastFailures.length === 0 && strayVisibleOverlays.length === 0,
+  };
+})()`;
+
+// ---------------------------------------------------------------------------
 // Zero-Dependency Headless Chrome DOM & Mobile Viewport Verifier
 // ---------------------------------------------------------------------------
 
@@ -641,6 +832,31 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
     if (sp.re.test(visibleText)) {
       issues.push({ kind: 'ai-slop-placeholder', line: 1, message: `${sp.label} detected in rendered page copy` });
       break;
+    }
+  }
+
+  // 8. Stray Visible Modal/Overlay Check on initial cold render
+  const dialogOpenRe = /<dialog\b([^>]*\bopen\b[^>]*)>/gi;
+  while ((m = dialogOpenRe.exec(html)) !== null) {
+    const attrs = m[1] || '';
+    if (!/\bhidden\b/i.test(attrs) && !/\bdata-initial-visible\s*=\s*["']true["']/i.test(attrs)) {
+      const line = html.slice(0, m.index).split('\n').length;
+      issues.push({ kind: 'stray-visible-overlay', line, message: '<dialog open> renders an unintended modal on initial load' });
+    }
+  }
+  const roleDialogRe = /<([a-z0-9-]+)\b([^>]*\b(?:role\s*=\s*["']dialog["']|aria-modal\s*=\s*["']true["'])[^>]*)>([\s\S]*?)<\/\1>/gi;
+  while ((m = roleDialogRe.exec(html)) !== null) {
+    const attrs = m[2] || '';
+    const inner = String(m[3] || '').replace(/<[^>]+>/g, '').trim();
+    const explicitlyHidden =
+      /\bhidden\b/i.test(attrs) ||
+      /\baria-hidden\s*=\s*["']true["']/i.test(attrs) ||
+      /\bstyle\s*=\s*["'][^"']*display\s*:\s*none/i.test(attrs) ||
+      /\bclass\s*=\s*["'][^"']*\b(?:hidden|is-hidden|d-none|sr-only|closed)\b/i.test(attrs);
+    const explicitlyVisible = /\bstyle\s*=\s*["'][^"']*display\s*:\s*(?:block|flex|grid)/i.test(attrs);
+    if (!explicitlyHidden && (explicitlyVisible || !inner) && !/\bdata-initial-visible\s*=\s*["']true["']/i.test(attrs)) {
+      const line = html.slice(0, m.index).split('\n').length;
+      issues.push({ kind: 'stray-visible-overlay', line, message: 'Modal/dialog container appears visible or empty on initial render without hidden state' });
     }
   }
 
@@ -1427,6 +1643,12 @@ module.exports = {
   verifyLiveGlassSurface,
   auditStaticHtmlUxAndA11y,
   auditLocalHtmlImageAssets,
+  parseCssColor,
+  compositeRgbaOver,
+  compositeBackgroundChain,
+  relativeLuminance,
+  computeContrastRatio,
+  LIVE_GLASS_AUDIT_SCRIPT,
   resolveWorktreePortBase,
   checkWorktreeUrlPortIsolation,
   probeDesktopCdpPort,
@@ -1480,6 +1702,8 @@ if (require.main === module) {
       process.stdout.write(formatTasteSummary(process.env) + '\n');
     } else if (args.includes('--tooling')) {
       process.stdout.write(JSON.stringify(detectGlassTooling(), null, 2) + '\n');
+    } else if (args.includes('--audit-script')) {
+      process.stdout.write(LIVE_GLASS_AUDIT_SCRIPT + '\n');
     } else if (args.includes('--verify-dom') || args.includes('--verify-mobile')) {
       const isMobile = args.includes('--verify-mobile');
       const target = args.find((a) => !a.startsWith('-')) || '';

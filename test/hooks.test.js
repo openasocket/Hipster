@@ -39,6 +39,11 @@ const KEY = '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----';
 
 function run(hook, input, env = {}) {
   const childEnv = { ...process.env, HIPSTER_LEVEL: '' };
+  delete childEnv.HIPSTER_SUBAGENTS;
+  delete childEnv.CREW_EAGER_LOAD;
+  if ((!env.HOME || env.HOME === process.env.HOME) && !('CREW_SOLO_PERSONA' in env)) {
+    childEnv.CREW_SOLO_PERSONA = 'hipster';
+  }
   Object.assign(childEnv, env);
   const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], {
     input: JSON.stringify(input),
@@ -461,10 +466,34 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
   assert.strictEqual(ensInfo.leaderId, 'rainmaker');
   assert.deepStrictEqual(ensInfo.installedPeers, ['rainmaker', 'neckbeard', 'hipster']);
 
+  // Default lazy mode: non-leader defers on SessionStart (0 bytes) and hydrates ONCE on UI/UX prompt
+  assert.strictEqual(
+    run('session-start.js', { session_id: 'ENS-1', source: 'startup', cwd: forcedSoloRepo }, soloEnv),
+    null
+  );
+  assert.strictEqual(
+    run('prompt.js', { session_id: 'ENS-1', cwd: forcedSoloRepo, prompt: 'run cargo check' }, soloEnv),
+    null
+  );
+  const hpHydrated = run(
+    'prompt.js',
+    { session_id: 'ENS-1', cwd: forcedSoloRepo, prompt: 'polish the landing page CSS layout and mobile contrast' },
+    soloEnv
+  ).hookSpecificOutput.additionalContext;
+  assert.match(
+    hpHydrated,
+    /When acting as the lead specialist for this domain \(or when invoked directly via its slash command \/ subagent\), end your reply with the user flow verified/
+  );
+  assert.strictEqual(
+    run('prompt.js', { session_id: 'ENS-1', cwd: forcedSoloRepo, prompt: 'adjust modal CSS again' }, soloEnv),
+    null
+  );
+
+  // Explicit CREW_EAGER_LOAD=1 still emits non-leader adapted rules on SessionStart
   const ensSessionCtx = run(
     'session-start.js',
-    { session_id: 'ENS-1', source: 'startup', cwd: forcedSoloRepo },
-    soloEnv
+    { session_id: 'ENS-EAGER', source: 'startup', cwd: forcedSoloRepo },
+    { ...soloEnv, CREW_EAGER_LOAD: '1' }
   ).hookSpecificOutput.additionalContext;
   assert.match(
     ensSessionCtx,
@@ -472,9 +501,11 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
   );
   assert.ok(!ensSessionCtx.includes('Crew Peers [active]'), 'non-leader must not emit duplicate Crew Peers [active] line');
 
+  // SubagentStart skips Explore/sibling personas, injects full on hipster/hipster-verifier
+  assert.strictEqual(run('subagent-start.js', { session_id: 'ENS-1', cwd: forcedSoloRepo, agent_type: 'Explore' }, soloEnv), null);
   const ensSubCtx = run(
     'subagent-start.js',
-    { session_id: 'ENS-1', cwd: forcedSoloRepo },
+    { session_id: 'ENS-1', cwd: forcedSoloRepo, agent_type: 'hipster-verifier' },
     soloEnv
   ).hookSpecificOutput.additionalContext;
   assert.match(ensSubCtx, /When acting as the lead specialist for this domain/);
@@ -621,18 +652,23 @@ test('13-Persona Crew Universe Ensemble: canonical pipeline order, HeadHoncho le
   assert.strictEqual(hhFromHipster.isEnsembleLeader, false);
   assert.deepStrictEqual(hhFromHipster.installedPeers, ['headhoncho', 'rainmaker', 'hipster']);
 
+  assert.strictEqual(
+    run('session-start.js', { session_id: 'HH-ENS-1', source: 'startup', cwd: hhRepo }, hhEnv),
+    null
+  );
   const hhSessionCtx = run(
     'session-start.js',
-    { session_id: 'HH-ENS-1', source: 'startup', cwd: hhRepo },
-    hhEnv
+    { session_id: 'HH-ENS-EAGER', source: 'startup', cwd: hhRepo },
+    { ...hhEnv, CREW_EAGER_LOAD: '1' }
   ).hookSpecificOutput.additionalContext;
   assert.ok(!hhSessionCtx.includes('[Crew Universe Ensemble Active:'), 'Hipster must not emit duplicate leader banner when HeadHoncho is active');
   assert.ok(!hhSessionCtx.includes('Crew Peers [active]'), 'Hipster must not emit duplicate Crew Peers summary when HeadHoncho leads');
   assert.match(hhSessionCtx, /When acting as the lead specialist for this domain/);
 
+  assert.strictEqual(run('subagent-start.js', { session_id: 'HH-ENS-1', cwd: hhRepo }, hhEnv), null);
   const hhSubCtx = run(
     'subagent-start.js',
-    { session_id: 'HH-ENS-1', cwd: hhRepo },
+    { session_id: 'HH-ENS-1', cwd: hhRepo, agent_type: 'hipster' },
     hhEnv
   ).hookSpecificOutput.additionalContext;
   assert.ok(!hhSubCtx.includes('[Crew Universe Ensemble Active:'));
@@ -888,4 +924,81 @@ test('Crew Operational Upgrade: CREW_PORT_BASE worktree port isolation, fail-clo
   assert.strictEqual(storedCfg.glassStatus, 'failed');
   assert.strictEqual(storedCfg.liveProofs[0].exitCode, 1);
   assert.ok(!JSON.stringify(storedCfg).includes('127.0.0.1'), '.hipster.json must remain strictly censored');
+});
+
+test('alpha-composited WCAG contrast catches translucent pills, static stray overlay audit catches leaking modals, and Stop gate prevents passive Layer 2 UI skips', () => {
+  const vm = require('vm');
+  const {
+    parseCssColor,
+    compositeBackgroundChain,
+    computeContrastRatio,
+    auditStaticHtmlUxAndA11y,
+    LIVE_GLASS_AUDIT_SCRIPT,
+  } = require('../hooks/glass');
+  const { evaluateStopGate } = require('../hooks/stop');
+  const { formatEnsembleRules } = require('../hooks/ensemble');
+
+  // 1. Empirical crew-bench regression: color #fff on rgba(255,255,255,0.2) over #1d4ed8 -> 4.42:1 < 4.50:1 FAIL
+  const white = parseCssColor('#ffffff');
+  const pillBg = parseCssColor('rgba(255, 255, 255, 0.2)');
+  const headerBlue = parseCssColor('#1d4ed8');
+  assert.ok(computeContrastRatio(white, headerBlue) > 6.5, 'opaque white on #1d4ed8 passes WCAG AA');
+  const compositedBg = compositeBackgroundChain([pillBg, headerBlue]);
+  const pillRatio = computeContrastRatio(white, compositedBg);
+  assert.ok(
+    Math.abs(pillRatio - 4.42) < 0.05 && pillRatio < 4.5,
+    `expected ~4.42:1 (< 4.50:1) for translucent white pill on #1d4ed8, got ${pillRatio.toFixed(2)}`
+  );
+
+  // 2. LIVE_GLASS_AUDIT_SCRIPT compiles cleanly via vm.Script and CLI --audit-script outputs it
+  assert.doesNotThrow(() => new vm.Script(LIVE_GLASS_AUDIT_SCRIPT));
+  const auditCli = spawnSync(process.execPath, [path.join(HOOKS, 'glass.js'), '--audit-script'], {
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.strictEqual(auditCli.status, 0);
+  assert.ok(auditCli.stdout.includes('contrastFailures') && auditCli.stdout.includes('strayVisibleOverlays'));
+
+  // 3. Static overlay audit catches leaking <dialog open> and empty visible modal drawer, while allowing hidden modals
+  const badHtml = '<html><head><title>App</title></head><body><h1>Dash</h1><div role="dialog" aria-modal="true" class="modal"></div><dialog open>Leak</dialog></body></html>';
+  const badIssues = auditStaticHtmlUxAndA11y(badHtml, 'mobile');
+  assert.strictEqual(badIssues.filter((i) => i.kind === 'stray-visible-overlay').length, 2);
+  const goodHtml = '<html><head><title>App</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>Dash</h1><div role="dialog" aria-modal="true" hidden></div></body></html>';
+  const goodIssues = auditStaticHtmlUxAndA11y(goodHtml, 'mobile');
+  assert.strictEqual(goodIssues.filter((i) => i.kind === 'stray-visible-overlay').length, 0);
+
+  // 4. Ensemble leader rules inject mandatory Hipster + EdgeLord pre-completion gates
+  const banner = formatEnsembleRules('End every reply with proof.', {
+    isEnsemble: true,
+    isEnsembleLeader: true,
+    installedPeers: ['rainmaker', 'propellerhead', 'neckbeard', 'hipster', 'edgelord'],
+  });
+  assert.match(banner, /Mandatory Pre-Completion Specialist Gates/);
+  assert.match(banner, /Live-Glass UI Gate \(Hipster\)/);
+  assert.match(banner, /Red-Team & DLP Gate \(EdgeLord\)/);
+
+  // 5. Stop hook blocks passive UI completion with 0 chrome-devtools/hipster-verifier runs,
+  //    but exits cleanly on stop_hook_active, unrelated CREW_SOLO_PERSONA, or after live verification.
+  const baseEnv = { ...process.env, HIPSTER_STATE_DIR: tmpState(), HIPSTER_LEVEL: 'full', CREW_SOLO_PERSONA: '' };
+  const unverifiedTranscript = JSON.stringify({ type: 'tool_use', name: 'Write', input: { file_path: 'public/app.js' } });
+  const blocked = evaluateStopGate({ session_id: 'S-STOP-1', transcript_text: unverifiedTranscript, stop_hook_active: false }, baseEnv);
+  assert.ok(blocked && blocked.decision === 'block', 'unverified UI edit must be blocked on Stop');
+  assert.match(blocked.reason, /Hipster Live-Glass Gate required/);
+
+  assert.strictEqual(
+    evaluateStopGate({ session_id: 'S-STOP-1', transcript_text: unverifiedTranscript, stop_hook_active: true }, baseEnv),
+    null,
+    'stop_hook_active=true must never loop'
+  );
+  assert.strictEqual(
+    evaluateStopGate({ session_id: 'S-STOP-1', transcript_text: unverifiedTranscript, stop_hook_active: false }, { ...baseEnv, CREW_SOLO_PERSONA: 'neckbeard' }),
+    null,
+    'unrelated CREW_SOLO_PERSONA stage must not be blocked by Hipster Stop hook'
+  );
+  const verifiedTranscript = unverifiedTranscript + '\n' + JSON.stringify({ type: 'tool_use', name: 'mcp__chrome-devtools__evaluate_script' });
+  assert.strictEqual(
+    evaluateStopGate({ session_id: 'S-STOP-1', transcript_text: verifiedTranscript, stop_hook_active: false }, baseEnv),
+    null,
+    'verified UI edit with chrome-devtools call must pass Stop gate cleanly'
+  );
 });
