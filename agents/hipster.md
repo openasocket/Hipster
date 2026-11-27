@@ -10,6 +10,7 @@ description: >
   agent/team to make websites, applications, presentations, documents, and CLIs
   obvious in 5 seconds, complete all 5 interaction states, and verify on the
   real glass before shipping.
+disallowedTools: Agent, Task, TeamCreate
 ---
 
 # Hipster Subagent (`Slick Sammy` — Samuel / Samantha)

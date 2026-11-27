@@ -20,9 +20,19 @@ const {
   normalizeLevel,
   normalizePersona,
   personaDisplayName,
+  stateDir,
   emitContext,
   rules,
 } = require('./lib');
+const {
+  detectCrewEnsemble,
+  shouldDeferSessionStart,
+  matchesPersonaIntent,
+  isPersonaHydrated,
+  markPersonaHydrated,
+  clearPersonaHydrated,
+} = require('./ensemble');
+const { buildFullHipsterContext } = require('./session-start');
 const {
   verifyFileOrDirScripts,
   verifyLiveGlassSurface,
@@ -483,12 +493,28 @@ function handleSubcommand(cmd, cwd, env = process.env) {
 async function main() {
   const input = await readInput();
   const cmd = parseCommand(input.prompt);
-  if (!cmd) return;
   const id = input.session_id;
   const cwd = input.cwd || process.cwd();
   const current = readLevel(id);
+  const sDir = stateDir();
+
+  if (!cmd) {
+    if (current === 'off') return;
+    const ensembleInfo = detectCrewEnsemble('hipster', cwd, process.env);
+    if (
+      shouldDeferSessionStart(ensembleInfo, process.env) &&
+      !isPersonaHydrated('hipster', id, sDir) &&
+      matchesPersonaIntent('hipster', input.prompt)
+    ) {
+      markPersonaHydrated('hipster', id, sDir);
+      const hydrated = buildFullHipsterContext(input, process.env, ensembleInfo, current);
+      if (hydrated) emitContext('UserPromptSubmit', hydrated);
+    }
+    return;
+  }
 
   if (typeof cmd === 'object' && cmd.action) {
+    markPersonaHydrated('hipster', id, sDir);
     const out = await handleSubcommand(cmd, cwd, process.env);
     emitContext('UserPromptSubmit', out);
     return;
@@ -504,6 +530,11 @@ async function main() {
 
   const next = cmd === 'on' ? (current === 'off' ? 'full' : current) : cmd;
   writeLevel(id, next);
+  if (next === 'off') {
+    clearPersonaHydrated('hipster', id, sDir);
+  } else {
+    markPersonaHydrated('hipster', id, sDir);
+  }
   const cfg = readProjectConfig(cwd);
   const persona = (cfg && cfg.persona) || 'samuel';
   emitContext(

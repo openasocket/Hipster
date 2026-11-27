@@ -1,13 +1,18 @@
 'use strict';
-// SubagentStart: session context never reaches child subagents automatically, so hand them
-// the Hipster ruleset (Singleton or Ensemble-adapted), active persona, .hipster.json design
-// invariants, Crew peer summary (only when Singleton or Ensemble Leader), and active
-// $CREW_CONFIG_DIR 3-Tier Memory (silent when empty). HIPSTER_SUBAGENTS=0 turns this off.
+// SubagentStart: inject Hipster ruleset only when the spawned subagent matches Hipster
+// (or in Singleton / CREW_EAGER_LOAD=1 mode). Skips utility subagents (Explore/Plan/research)
+// and sibling Crew persona subagents to avoid multi-thousand-token context bloat.
+// HIPSTER_SUBAGENTS=0 turns this off completely.
 
 const path = require('path');
 const { readInput, readLevel, defaultPersona, emitContext, rules } = require('./lib');
 const { readProjectConfig, formatProjectContext } = require('./glass');
-const { detectCrewEnsemble, formatEnsembleRules } = require('./ensemble');
+const {
+  detectCrewEnsemble,
+  formatEnsembleRules,
+  formatEnsembleRosterIndex,
+  decideSubagentInjection,
+} = require('./ensemble');
 const {
   DEFAULT_INJECTION_MAX_TOKENS,
   detectWorkspaceEnclave,
@@ -21,9 +26,17 @@ const {
   if (level === 'off') return;
 
   const cwd = input.cwd || process.cwd();
+  const ensembleInfo = detectCrewEnsemble('hipster', cwd, process.env);
+  const mode = decideSubagentInjection('hipster', input, ensembleInfo, process.env);
+  if (mode === 'skip') return;
+  if (mode === 'roster') {
+    const roster = formatEnsembleRosterIndex(ensembleInfo);
+    if (roster) emitContext('SubagentStart', roster);
+    return;
+  }
+
   const cfg = readProjectConfig(cwd);
   const persona = (cfg && cfg.persona) || defaultPersona();
-  const ensembleInfo = detectCrewEnsemble('hipster', cwd, process.env);
   let text = formatEnsembleRules(rules(level, persona), ensembleInfo);
 
   try {
