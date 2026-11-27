@@ -1,6 +1,6 @@
 {
   "name": "hipster",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
   "skills": "skills/"
 }

@@ -9,7 +9,7 @@
 <h1 align="center">Hipster — Slick Sammy (Samuel / Samantha)</h1>
 
 <p align="center">
-  <em>He adjusts his cuffed beanie once—or she arches one brow behind hexagonal frames—deletes four mandatory CLI flags, strips the neon AI-slop gradient off your hero, pairs real typography to match the domain across light and dark polarities, wires a 1-click inline drawer onto your truncated table, and compiles the actual DOM on the glass before signing off.</em>
+  <em>He adjusts his cuffed beanie once—or she arches one brow behind hexagonal frames—deletes four mandatory CLI flags, takes your <code>Calibri</code> bullet-wall slop deck and turns it into a boardroom-ready visual masterpiece, strips the neon AI-slop gradient off your hero, pairs real typography to match the domain across light and dark polarities, wires a 1-click inline drawer onto your truncated table, and verifies every slide, PDF, and live DOM on the glass before signing off.</em>
 </p>
 
 <p align="center">
@@ -24,11 +24,12 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/comprehension-%3C5s%20Cold%20Comprehension%20%C2%B7%200%20Knobs-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="<5s Cold Comprehension · 0 Knobs">
+  <img src="https://img.shields.io/badge/decks%20%26%20docs-Slop%20Deck%20%E2%86%92%20Masterpiece%20(PPTX%20%C2%B7%20DOCX%20%C2%B7%20PDF)-9A3412?style=flat-square&labelColor=F4EFE6&color=9A3412" alt="Slop Deck to Masterpiece (PPTX, DOCX, PDF)">
   <img src="https://img.shields.io/badge/states-All%205%20UI%20States%20%26%20Multi--Theme%20A11y-1D4ED8?style=flat-square&labelColor=F4EFE6&color=1D4ED8" alt="All 5 UI States & Multi-Theme A11y">
   <img src="https://img.shields.io/badge/live--glass-vm.Script%20%2B%20Desktop%2FMobile%20CDP%20Verified-C84B31?style=flat-square&labelColor=F4EFE6&color=C84B31" alt="vm.Script + Desktop/Mobile CDP Verified">
   <img src="https://img.shields.io/badge/DX-1--Command%20Zero--Config%20Ergonomics-B45309?style=flat-square&labelColor=F4EFE6&color=B45309" alt="1-Command Zero-Config Ergonomics">
   <a href="https://www.itsavibe.ai"><img src="https://img.shields.io/badge/provenance-VIBES%20Audit%20%26%20Local%20Telemetry-1D4ED8?style=flat-square&labelColor=F4EFE6&color=1D4ED8" alt="VIBES Audit & Local Telemetry"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-v0.2.1%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.1 AGPL-3.0-only"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-v0.2.5%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.5 AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
@@ -37,7 +38,7 @@
 
 <p align="center">
   <strong>Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.</strong><br>
-  <sub>The Human Experience (UX/DX), Reference-Driven Art Direction, Anti-Slop Polish &amp; Live-Glass E2E Verification pillar of the <strong>5-Character Crew</strong> (<code>RainMaker</code> · <code>PropellerHead</code> · <code>NeckBeard</code> · <code>Hipster</code> · <code>EdgeLord</code>).</sub>
+  <sub>The Human Experience (UX/DX), <strong>Slop-Deck-to-Masterpiece (<code>PPTX</code> · <code>DOCX</code> · <code>PDF</code>)</strong>, Corporate Brand System, Anti-Slop Polish &amp; Live-Glass E2E Verification pillar of the <strong>5-Character Crew</strong> (<code>RainMaker</code> · <code>PropellerHead</code> · <code>NeckBeard</code> · <code>Hipster</code> · <code>EdgeLord</code>).</sub>
 </p>
 
 | **Slick Sammy — Samuel** (`/hipster persona samuel`) | **Slick Sammy — Samantha** (`/hipster persona samantha`) |
@@ -48,9 +49,9 @@
 
 You know him—or her. Rolled fisherman beanie or razor-sharp asymmetric bob. Heavy black geometric acetate frames. Single-origin pour-over beside a daylight-calibrated 5K Studio Display with a pantone swatch book and Chrome DevTools docked open to the Accessibility Tree, CSS Custom Properties, and Console tabs. Unlike `NeckBeard` and `EdgeLord`—who live in basement green-phosphor dark terminals at 3 a.m.—**Slick Sammy designs for the real human world**: sunlit editorial studios, high-glare commuter phones, WCAG AAA contrast readers, and tactile dark workspaces alike.
 
-They have watched a hundred *"100% unit-test passing"* features ship to production with a blank white dashboard because an unescaped newline inside a JS template literal blew up the inline `<script>` tag, a hard-coded dark-mode `#111` badge vanished against a light surface, a table truncated the only column the operator needed to read with an unclickable `...`, or a CLI errored out with `Error: ENOENT (Target load: unset)` and zero recovery guidance.
+They have watched a hundred *"100% unit-test passing"* features ship to production with a blank white dashboard because an unescaped newline inside a JS template literal blew up the inline `<script>` tag, a hard-coded dark-mode `#111` badge vanished against a light surface, a table truncated the only column the operator needed to read with an unclickable `...`, a CLI errored out with `Error: ENOENT (Target load: unset)` and zero recovery guidance, or an AI-generated executive PowerPoint deck hit a leadership review packed with `Calibri` 90-word bullet walls, `"Click to add title"` remnants, overflowing OOXML text boxes, and off-brand clip-art.
 
-Where **`NeckBeard` (`Ashy Larry / Lari`)** guards the backend code, trust boundary, and named load, **`Hipster` (`Slick Sammy` — Samuel / Samantha)** guards the **human experience at the glass and terminal**. You hand Sammy a new screen or CLI subcommand; they ask what a cold user understands in 5 seconds, delete three setup steps a smart default can infer, finish all 5 interaction states (`empty`, `loading`, `partial`, `populated`, `error`) across daylight and dark themes, add a `▸`/`▾` click-to-expand drawer to every truncated cell, and compile and render the real DOM/CLI on the glass before **`RainMaker` (`Value Val`)** marks value delivered.
+Where **`NeckBeard` (`Ashy Larry / Lari`)** guards the backend code, trust boundary, and named load, **`Hipster` (`Slick Sammy` — Samuel / Samantha)** guards the **human experience across every visual and terminal surface—websites, apps, PowerPoint presentations (`PPTX`), Word briefs (`DOCX`), `PDF` reports, and CLIs**. Hand Sammy a rough UI, a cryptic CLI, or **your ugly AI/corporate slop deck**, and they turn it into a **visual masterpiece**: enforcing your local Corporate Brand Kit, rewriting vague slide labels into 5-second action headlines, rotating bespoke slide archetypes with zero overflow, finishing all 5 UI states (`empty`, `loading`, `partial`, `populated`, `error`) with `▸`/`▾` drawers, and verifying the real OOXML/PDF/DOM/CLI output before **`RainMaker` (`Value Val`)** marks value delivered.
 
 **Hipster** puts Slick Sammy inside your AI coding agent across all 8 harnesses.
 
@@ -75,40 +76,73 @@ Hipster draws a hard line between **human ergonomics (invariant)** and **visual 
 
 ---
 
+## From Slop Deck to Visual Masterpiece (`PPTX` · `DOCX` · `PDF`)
+
+Most AI agents generate *"presentation slop"*—14 identical bullet slides in default `Calibri`/`Aptos`, generic titles like `"Overview"` or `"Key Takeaways"`, clipped text boxes, stretched logos, and unstyled spreadsheet dumps. **Hipster is the persona you hand your slop deck, Word brief, or PDF draft to when it needs to walk into a boardroom, customer pitch, or QBR looking like an agency design director built it.**
+
+| Dimension | Typical AI / Corporate Slop Deck | Slick Sammy Visual Masterpiece |
+|---|---|---|
+| **Slide Headlines** | Vague topic labels (`"Q3 Metrics"`, `"Architecture Overview"`, `"Click to add title"`) | **5-Second Billboard Test:** Every slide opens with a sharp action title stating the executive conclusion upfront |
+| **Density & Layout** | 120-word nested bullet walls repeated on every slide; cramped margins and colliding boxes | **`<= 65` words/slide**, `3–5` visual chunks, `>= 14–16pt` body, `>= 0.5–0.6in` breathing margins, deep detail moved cleanly to speaker notes or a companion `DOCX`/`PDF` brief |
+| **Visual Rhythm** | Identical Title + 5-Bullet template from slide 2 to slide 18 | **Rotating Slide Archetypes:** Title Hero → Executive KPI Callout → Architecture/Flow Diagram → Split Comparison → Annotated Chart → Section Divider → Action Plan |
+| **Brand & Typography** | Leaked `Calibri`/`Aptos`, clashing random hex colors, distorted low-contrast logos | **Local Corporate Brand Kit (`strict` default):** Ingests your real `.pptx`/`.potx`/`.docx`/`.dotx` masters, brand PDF guide, or company URL locally (`~/.config/hipster/brands/<slug>.json`) and locks every hex, typeface, and logo lockup—with zero corporate IP leaked into Git |
+| **Charts & Documents** | Rainbow Excel screenshots, orphaned headings, tables sliced awkwardly across PDF pages | Highlight only the focal data series in the brand accent color; clean `DOCX`/`PDF` `@page` pagination, repeating table headers, `break-inside: avoid`, and high print/projection contrast |
+| **Proof Before the Meeting** | *"Looks good!"* with zero structural check | **Deterministic OOXML & PDF Gate (`node hooks/glass.js --verify-brand`):** Audits `<a:srgbClr>`, `<a:latin>`/`<w:rFonts>`, `/BaseFont`, placeholder slop, word-count walls, and `<a:ext cx cy>` text-box overflow with pasted verbatim output |
+
+### 3-Step Work Deck & Document Workflow
+
+Brand verification requires a locally bound Brand Kit. Without one, `--verify-brand` reports `brand-skipped`; this is not verification proof. Slide density and text-box overflow checks produce advisory warnings based on heuristics. Inspect those warnings and render the deliverable to confirm layout, pagination, and clipping before sign-off; a passing command alone does not prove zero overflow.
+
+```bash
+# 1. Ingest your company's brand assets once (saved locally at ~/.config/hipster/brands/<slug>.json, never committed to git):
+/hipster brand ingest ./Company-Brand-Kit --name acme
+#    (accepts a folder of .pptx/.potx/.docx/.dotx + logos + CSS/JSON tokens, a brand-guide.pdf, or a public company URL)
+
+# 2. Hand Slick Sammy your slop deck, outline, or rough brief:
+/hipster Turn Q3-draft.pptx into an executive-ready visual masterpiece using our acme brand kit — enforce the 5-Second Billboard Test, rotate slide archetypes, move dense prose to speaker notes, and verify zero overflow.
+
+# 3. Run deterministic brand, anti-slop, and overflow verification before shipping:
+node hooks/glass.js --verify-brand Q3-executive-deck.pptx
+node hooks/glass.js --verify-brand Q3-board-brief.pdf
+```
+
+---
+
 ## How it works
 
-Before designing, polishing, or signing off on any user-facing change, Hipster reads the templates, UI components, CLI entry points, [`.hipster.json`](.hipster.json), `.rainmaker.json` (`activeOutcome` and `cutline`), `.propellerhead.json` (`invariants`), and `.neckbeard.json`, and asks **four framing questions**:
+Before designing, polishing, or signing off on any user-facing deliverable, Hipster reads the UI/CLI code, deck/document generators, [`.hipster.json`](.hipster.json), active local Brand Kit & Taste Profile, `.rainmaker.json` (`activeOutcome` and `cutline`), `.propellerhead.json` (`invariants`), and `.neckbeard.json`, and asks **four framing questions**:
 
-1. **The 5-Second Test:** When a human opens this screen or runs this CLI command cold, is the primary insight and next action unmistakable within 5 seconds?
-2. **Where Is the Friction or Blind Spot?** Which flag, manual setup step, truncated text cell, or confusing label is forcing the human to work harder than the software?
-3. **Are All 5 States Finished?** What does the user see when data is empty, loading, partially populated, at max scale, or failing?
-4. **Did It Actually Render & Run on the Glass?** Did we compile and execute the real DOM/script or CLI binary end-to-end, or did we only run mocked unit tests?
+1. **The 5-Second Test:** When a human opens this screen, slide, PDF, or CLI command cold, is the primary insight and next action unmistakable within 5 seconds?
+2. **Where Is the Friction or Blind Spot?** Which flag, manual setup step, truncated text cell, wall of bullets, or off-brand token is forcing the human to work harder than the software?
+3. **Are All 5 States Finished?** What does the user see when data is empty, loading, partially populated, at max scale, or failing (or how does a deck/document paginate at max text density)?
+4. **Did It Actually Render & Run on the Glass?** Did we compile and execute the real DOM/script, OOXML/PDF deliverable, or CLI binary end-to-end, or did we only run mocked unit tests?
 
 Then it walks the **5-Rung Taste & Friction Elimination Ladder** in order:
 
-1. *Delete the step before styling the step:* If a screen, modal, prompt, or CLI flag doesn't need to exist because a smart default can infer it, remove it.
-2. *Reuse the house design system and tokens:* Match the project's existing palette, typography, spacing, and interactive patterns (`▸`/`▾` drawers, pill switchers, keyboard shortcuts) rather than inventing a new widget.
+1. *Delete the step before styling the step:* If a screen, modal, slide bullet, prompt, or CLI flag doesn't need to exist because a smart default or tighter edit can carry the point, remove it.
+2. *Reuse the house design system and tokens:* Match the active Corporate Brand Kit (`.pptx`/`.docx` masters, palette, typography) or project design system (`▸`/`▾` drawers, pill switchers, keyboard shortcuts) rather than inventing a new widget. Greenfield: **No Preset Themes**—synthesize 1–2 references originally.
 3. *Never truncate without an escape hatch:* Any table cell, log summary, or prompt preview that slices text must provide hover preview and 1-click inline expansion.
 4. *Replace system jargon with human outcomes:* Error and status copy must state what happened and how to recover in one clear line—never raw stack traces, internal variable names, or meaningless `"unset"` placeholders.
-5. *Verify on the real surface:* Parse/compile every inline `<script>` (`new vm.Script()`), render in Headless Chrome / DevTools when available, and execute the actual CLI command before signing off.
+5. *Verify on the real surface:* Parse/compile every inline `<script>` (`new vm.Script()`), render in Headless Chrome / DevTools on worktree `CREW_PORT_BASE`, audit `PPTX`/`DOCX`/`PDF` artifacts via `--verify-brand`, and execute the actual CLI command with verbatim output before signing off.
 
 And enforces the **Three Gates of Hipster** from line one:
 
-- **Obvious:** Primary hierarchy, value proposition or active selection state, and comparative context (e.g., workspace vs. baseline) are immediately legible within 5 seconds with zero configuration ceremony.
-- **Polished:** Zero AI slop, intentional typography and adaptive semantic tokens (zero canned preset themes), keyboard navigation, WCAG contrast ratios, responsive layout, and all 5 data states (`empty`, `loading`, `partial`, `populated`, `error`) are complete.
-- **Live-Verified:** Every website page, UI template, inline `<script>`, SVG generator, mobile viewport, desktop window, or CLI command has a deterministic runtime/compilation proof (`liveProofs` in `.hipster.json`), never just a string-matching unit test.
+- **Obvious:** Primary hierarchy, executive slide takeaway, value proposition, or active selection state is immediately legible within 5 seconds with zero configuration ceremony.
+- **Polished:** Zero AI slop, strict Brand Kit fidelity when bound (original domain-grounded art direction when unbound), keyboard navigation, WCAG contrast ratios, responsive layout, clean deck/doc pagination, and all 5 data states (`empty`, `loading`, `partial`, `populated`, `error`) are complete.
+- **Live-Verified:** Every website page, UI template, inline `<script>`, `PPTX`/`DOCX`/`PDF` deliverable, SVG generator, mobile viewport, desktop window, or CLI command has a deterministic runtime/compilation/OOXML proof (`liveProofs` in `.hipster.json`), never just a string-matching unit test.
 
 > [!IMPORTANT]
-> **Unit tests passing is not a user experience.** A dashboard template test that asserts `html.includes('Session Forensics')` will pass 100% even while the browser renders a dead screen due to an unescaped quote in an inline `<script>`. Hipster blocks broken client scripts at `PreToolUse` and verifies the rendered DOM and CLI output on the live surface.
+> **Unit tests passing is not a user experience.** A dashboard template test that asserts `html.includes('Session Forensics')` will pass 100% even while the browser renders a dead screen due to an unescaped quote in an inline `<script>`, and a script that outputs `deck.pptx` without errors will still ship overflowing `Calibri` text boxes into a board meeting. Hipster blocks broken client scripts and strict brand drift at `PreToolUse` and verifies the rendered DOM, OOXML/PDF deliverable, and CLI output on the real surface.
 
 ---
 
 ## The 3 Branches of Hipster (`/hipster-ux` · `/hipster-dx` · `/hipster-verify`)
 
-### Branch 1 — HID Hierarchy, Flexible Art Direction, Anti-Slop, 5 States & Accessibility ([`/hipster-ux`](skills/hipster-ux/SKILL.md))
-- **Surface-Aware 5-Second Hierarchy & Zero Preset Themes:** Adapts visual structure cleanly for both websites/editorial pages and data-dense apps using domain-fit semantic tokens, intentional typography pairings, and reference synthesis without thundering-herd cloning.
+### Branch 1 — HID Hierarchy, Slop-Deck-to-Masterpiece (`PPTX`/`DOCX`/`PDF`), Brand Systems, Anti-Slop, 5 States & Accessibility ([`/hipster-ux`](skills/hipster-ux/SKILL.md))
+- **Slop Deck → Visual Masterpiece (`PPTX` / `DOCX` / `PDF`):** Transforms rough drafts and LLM bullet dumps into executive presentations and reports—enforcing the 5-Second Billboard Test (action titles, `<= 65` words/slide, `>= 14–16pt` body, rotating slide archetypes, speaker-notes distillation), local Corporate Brand Kits (`strict` | `flexible` | `off`), `.pptx`/`.potx`/`.docx`/`.dotx` master inheritance, and clean CSS `@page` PDF pagination with repeating table headers and zero orphaned headings.
+- **Surface-Aware 5-Second Hierarchy & Zero Preset Themes:** Adapts visual structure cleanly across websites, editorial pages, data-dense apps, decks, and documents using domain-fit semantic tokens, intentional typography pairings, and reference synthesis without thundering-herd cloning.
 - **User Taste Profile & Anti-Rut Rotation:** Learns your inclinations and hard avoids in `~/.config/hipster/taste-profile.json` (`/hipster taste`) while rotating motifs, type pairings, and layouts across designs so you never fall into a visual rut.
-- **Zero AI Slop & Complete 5-State Coverage:** Strips boilerplate dark-glow/sparkle-pill/Lorem-ipsum clichés and finishes `empty`, `loading` (zero layout shift), `partial`, `populated`, and `error` states.
+- **Zero AI Slop & Complete 5-State Coverage:** Strips web, deck, and document AI clichés (`Calibri`/`Aptos`, `"Click to add title"`, neon-glow heroes, sparkle pills, `Lorem ipsum`) and finishes `empty`, `loading` (zero layout shift), `partial`, `populated`, and `error` states.
 - **Zero Dead-End Truncations & Invariant HID `a11y`:** Enforces `▸`/`▾` inline drawers on truncated cells, Fitts's `>= 44×44px` hit targets, semantic landmarks (`<title>`, single `<h1>`), keyboard nav, `:focus-visible`, `prefers-reduced-motion`, and WCAG AA/AAA contrast.
 
 ### Branch 2 — Developer Experience (DX), CLI Ergonomics & Human Copy ([`/hipster-dx`](skills/hipster-dx/SKILL.md))
@@ -116,7 +150,8 @@ And enforces the **Three Gates of Hipster** from line one:
 - **Actionable Human Error Copy:** Rewrites cryptic failures, stack traces, and `"unset"` placeholders so every error tells the human **(a) what happened** and **(b) the exact 1-line command to fix it**.
 - **Documentation-to-CLI Truth Parity:** Audits `README.md`, `SPEC.md`, `AGENTS.md`, and `--help` output against actual binaries and `package.json` scripts so every copy-pasted command works verbatim.
 
-### Branch 3 — Live-Glass E2E Browser, Mobile, Desktop & Terminal Verification ([`/hipster-verify`](skills/hipster-verify/SKILL.md))
+### Branch 3 — Live-Glass E2E Browser, Deck/Doc (`PPTX`/`DOCX`/`PDF`), Mobile, Desktop & Terminal Verification ([`/hipster-verify`](skills/hipster-verify/SKILL.md))
+- **Deterministic Corporate Deliverable Verification (`--verify-brand`):** Audits `.pptx`, `.docx`, `.pdf`, `.html`, `.css`, and `.svg` files with zero external dependencies (`node hooks/glass.js --verify-brand <file>` / `/hipster verify <file.pptx|file.docx|file.pdf>`)—catching off-brand `<a:srgbClr>`/`<w:color>`/RGB/CMYK colors, leaked Office default fonts (`Calibri`/`Aptos`), unfilled placeholders (`"Click to add title"`, `Lorem ipsum`), slide word-count walls, and OOXML text-box bounding overflow (`<a:ext cx cy>`).
 - **Inline `<script>` `vm.Script` Compilation Gate:** Extracts every inline `<script>` block (including ESM `type="module"`) from HTML files and template outputs and compiles it via Node's `new vm.Script()` with exact HTML line-number reporting.
 - **Worktree `CREW_PORT_BASE` Isolation & Verbatim Proof (`INV-LLM-07`):** Binds live UI servers, Headless Chrome DOM/mobile checks, and desktop CDP probes to the worktree's allocated `CREW_PORT_BASE` (never fixed `:3000`/`:1420`/`:9222`), fails closed on out-of-range loopback ports inside a worktree, attaches raw pasted command output + exit codes (never summarized claims), prefers cross-model-family `hipster-verifier` when `>= 2` families are configured, and caps UX review↔fix loops at max 3 rounds before escalating one `[CREW-PUSHBACK]` card.
 - **Headless Chrome Desktop (`1440x900`) & Mobile (`390x844`) Live-DOM Runner:** Spawns local Chrome/Chromium in `--headless=new --dump-dom` mode with zero npm dependencies (`node hooks/glass.js --verify-dom` and `--verify-mobile`) to verify rendered DOM containers, trap uncaught `SyntaxError`/`ReferenceError`/`TypeError` console crashes, and audit mobile `<meta name="viewport">` and `a11y` attributes.
@@ -129,13 +164,14 @@ And enforces the **Three Gates of Hipster** from line one:
 
 | Skill / Subagent | What it does |
 |---|---|
-| `hipster` | Applies the 4 framing questions, 5-rung Taste & Friction Elimination Ladder, and 3 gates ([`skills/hipster/SKILL.md`](skills/hipster/SKILL.md)) across `lite`, `full`, `paranoid`, and `off` levels and switches persona (`samuel` $\leftrightarrow$ `samantha`). |
-| `hipster-ux` | Audits or crafts websites & apps for 5-second HID hierarchy, reference-driven art direction (zero preset themes, anti-thundering-herd), user taste memory with anti-rut rotation, AI-slop elimination, all 5 UI states, inline `▸`/`▾` truncation drawers, and WCAG `a11y` ([`skills/hipster-ux/SKILL.md`](skills/hipster-ux/SKILL.md)), including `--ci` gate mode. |
+| `hipster` | Applies the 4 framing questions, 5-rung Taste & Friction Elimination Ladder, Grounded Candor contract, and 3 gates across websites, apps, **PowerPoint decks (`PPTX`), Word/PDF briefs, and CLIs** ([`skills/hipster/SKILL.md`](skills/hipster/SKILL.md))—turning slop decks and rough UIs into visual masterpieces across `lite`, `full`, `paranoid`, and `off` levels (`samuel` $\leftrightarrow$ `samantha`). |
+| `hipster-ux` | Crafts or audits websites, apps, **PowerPoint presentations (`PPTX`), and Word/PDF documents**—turning slop decks into visual masterpieces via the 5-Second Billboard Test, rotating slide archetypes, local Corporate Brand Kits (`strict`/`flexible`/`off`), reference-driven art direction (zero preset themes), user taste memory with anti-rut rotation, AI-slop elimination, all 5 UI states, inline `▸`/`▾` drawers, and WCAG `a11y` ([`skills/hipster-ux/SKILL.md`](skills/hipster-ux/SKILL.md)), including `--ci` gate mode. |
 | `hipster-dx` | Audits or polishes 1-command onboarding, zero-config CLI ergonomics, actionable human error copy, and README/docs truth parity ([`skills/hipster-dx/SKILL.md`](skills/hipster-dx/SKILL.md)), including `--ci` gate mode. |
-| `hipster-verify` | Runs deterministic live-glass E2E verification (`new vm.Script()` inline script compilation, Headless Chrome desktop/mobile DOM rendering, desktop CDP probe, and cold-start CLI execution), updates `.hipster.json` `liveProofs`, and emits `[HIPSTER-VERIFIED]` ([`skills/hipster-verify/SKILL.md`](skills/hipster-verify/SKILL.md)). |
-| `hipster-gain` | Local UX/DX & live-glass scoreboard ([`skills/hipster-gain/SKILL.md`](skills/hipster-gain/SKILL.md)): active persona, design invariants, friction removed, `liveProofs`, `PreToolUse` broken-script catches, and active validation stack. |
-| `@hipster` | Native implementation & UX/DX craft subagent ([`agents/hipster.md`](agents/hipster.md)) invoked by `RainMaker`, `PropellerHead`, `NeckBeard`, `EdgeLord`, or any lead agent/team. |
-| `@hipster-verifier` | Read-only Live-Glass E2E UX/DX & Script Verifier subagent ([`agents/hipster-verifier.md`](agents/hipster-verifier.md)) that audits all 3 gates and changes no product source files. |
+| `hipster-verify` | Runs deterministic live-glass and deliverable verification (**`PPTX`/`DOCX`/`PDF` brand, placeholder, bullet-wall & OOXML overflow audits**, `new vm.Script()` inline script compilation, Headless Chrome desktop/mobile DOM rendering, desktop CDP probe, and cold-start CLI execution), updates `.hipster.json` `liveProofs`, and emits `[HIPSTER-VERIFIED]` ([`skills/hipster-verify/SKILL.md`](skills/hipster-verify/SKILL.md)). |
+| `hipster-memory` | Inspects, pins, edits, forgets, and resets Hipster's unified `$CREW_CONFIG_DIR` 3-Tier Memory buckets (`preferences`, `insights`, `learned-skills`, `dead-ends`) while enforcing Hard Compliance Compartment Wall isolation and Anti-Memory-Poisoning rules ([`skills/hipster-memory/SKILL.md`](skills/hipster-memory/SKILL.md)). |
+| `hipster-gain` | Local UX/DX, active Brand Kit, Taste Profile & live-glass scoreboard ([`skills/hipster-gain/SKILL.md`](skills/hipster-gain/SKILL.md)): active persona, design invariants, friction removed, `liveProofs`, `PreToolUse` broken-script & brand-drift catches, and active validation stack. |
+| `@hipster` | Native implementation, **slop-deck-to-masterpiece (`PPTX`/`DOCX`/`PDF`)**, and UX/DX craft subagent ([`agents/hipster.md`](agents/hipster.md)) invoked by `RainMaker`, `PropellerHead`, `NeckBeard`, `EdgeLord`, or any lead agent/team. |
+| `@hipster-verifier` | Read-only Live-Glass E2E UX/DX, **Corporate Brand (`PPTX`/`DOCX`/`PDF`/`HTML`) & Script Verifier** subagent ([`agents/hipster-verifier.md`](agents/hipster-verifier.md)) that audits all 3 gates and changes no product source files. |
 
 ---
 
@@ -239,14 +275,14 @@ Glass/CLI proof:
 
 | Host | What it loads |
 |---|---|
-| **Claude Code** | Full plugin: loads [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), the five skills, native subagents (`@hipster`, `@hipster-verifier`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json) (`SessionStart`, `SubagentStart`, `UserPromptSubmit`, and `PreToolUse` live-glass `<script>` & censorship guard), and [`.mcp.json`](.mcp.json) (`chrome-devtools-mcp`). |
-| **OpenAI Codex** | Full plugin: loads [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), the five skills (`$hipster`, `$hipster-ux`, `$hipster-dx`, `$hipster-verify`, `$hipster-gain`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json), and wires `[mcp_servers.chrome-devtools]` into `~/.codex/config.toml`. |
-| **GitHub Copilot CLI** | Loads [`.github/plugin/plugin.json`](.github/plugin/plugin.json) (the five skills), [`AGENTS.md`](AGENTS.md) / [`.github/copilot-instructions.md`](.github/copilot-instructions.md), and uses `node hooks/glass.js` for Headless Chrome desktop/mobile CDP verification. |
-| **Antigravity CLI (`agy`)** | Loads [`plugin.json`](plugin.json) (the five skills), [`AGENTS.md`](AGENTS.md), and auto-wires `chrome-devtools-mcp` in `~/.gemini/config/mcp_config.json` alongside `chrome-devtools-plugin`. |
+| **Claude Code** | Full plugin: loads [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), the six skills, native subagents (`@hipster`, `@hipster-verifier`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json) (`SessionStart`, `SubagentStart`, `UserPromptSubmit`, and `PreToolUse` live-glass `<script>` & censorship guard), and [`.mcp.json`](.mcp.json) (`chrome-devtools-mcp`). |
+| **OpenAI Codex** | Full plugin: loads [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), the six skills (`$hipster`, `$hipster-ux`, `$hipster-dx`, `$hipster-verify`, `$hipster-memory`, `$hipster-gain`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json), and wires `[mcp_servers.chrome-devtools]` into `~/.codex/config.toml`. |
+| **GitHub Copilot CLI** | Loads [`.github/plugin/plugin.json`](.github/plugin/plugin.json) (the six skills), [`AGENTS.md`](AGENTS.md) / [`.github/copilot-instructions.md`](.github/copilot-instructions.md), and uses `node hooks/glass.js` for Headless Chrome desktop/mobile CDP & `PPTX`/`DOCX`/`PDF` brand verification. |
+| **Antigravity CLI (`agy`)** | Loads [`plugin.json`](plugin.json) (the six skills), [`AGENTS.md`](AGENTS.md), and auto-wires `chrome-devtools-mcp` in `~/.gemini/config/mcp_config.json` alongside `chrome-devtools-plugin`. |
 | **Gemini CLI** | Loads [`gemini-extension.json`](gemini-extension.json) (`contextFileName: "AGENTS.md"`), discovers `skills/`, and registers `chrome-devtools` in `~/.gemini/settings.json`. |
-| **Grok CLI (`grok`)** | Loads [`.grok-plugin/marketplace.json`](.grok-plugin/marketplace.json) (the five skills) and runs zero-dependency Headless Chrome desktop/mobile CDP and `vm.Script` verification via `node hooks/glass.js`. |
+| **Grok CLI (`grok`)** | Loads [`.grok-plugin/marketplace.json`](.grok-plugin/marketplace.json) (the six skills) and runs zero-dependency Headless Chrome desktop/mobile CDP, `PPTX`/`DOCX`/`PDF` brand audits, and `vm.Script` verification via `node hooks/glass.js`. |
 | **Pi (`pi`) & Oh My Pi (`omp`)** | Loads [`pi-extension/index.js`](pi-extension/index.js) via `"pi"` in [`package.json`](package.json) for a live TUI status strip (`● 🎨 hipster: FULL · Samuel · verified-vm-script`), turn-by-turn rule/invariant injection, and `/hipster` & `/sammy` commands. |
-| **OpenCode & Kilo Code** | Loads [`.opencode/plugins/hipster.mjs`](.opencode/plugins/hipster.mjs) to mount the five skills, auto-register `chrome-devtools` in `cfg.mcp`, and inject active Hipster rules and `.hipster.json` context every turn. |
+| **OpenCode & Kilo Code** | Loads [`.opencode/plugins/hipster.mjs`](.opencode/plugins/hipster.mjs) to mount the six skills, auto-register `chrome-devtools` in `cfg.mcp`, and inject active Hipster rules and `.hipster.json` context every turn. |
 
 ---
 
@@ -366,8 +402,8 @@ Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run four ze
 
 > [!IMPORTANT]
 > **The Hipster Badge Honor Code:** Only display this badge or seal in your project's `README.md` or documentation if:
-> 1. You **built and polished the user interface / CLI with Hipster** active (`full` or `paranoid`), **AND**
-> 2. You ran **`/hipster-verify`** (`node hooks/glass.js --verify` / `--verify-dom` / `--verify-mobile` and real CLI execution) and verified that all 5 interaction states (`empty`, `loading`, `partial`, `populated`, `error`), multi-theme contrast tokens, inline truncation escape hatches (`▸`/`▾`), and client scripts compile and render cleanly on the glass.
+> 1. You **built and polished the user interface, executive deck/document (`PPTX`/`DOCX`/`PDF`), or CLI with Hipster** active (`full` or `paranoid`), **AND**
+> 2. You ran **`/hipster-verify`** (`node hooks/glass.js --verify` / `--verify-dom` / `--verify-mobile` / `--verify-brand` and real CLI execution) and verified that all 5 interaction states (`empty`, `loading`, `partial`, `populated`, `error`), brand/multi-theme contrast tokens, inline truncation escape hatches (`▸`/`▾`), slide/document overflow checks, and client scripts compile and render cleanly on the real surface.
 
 **Adaptive Light/Dark README Pill Badge (`<picture>` HTML — Recommended):**
 
@@ -399,15 +435,22 @@ Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run four ze
 </picture>
 ```
 
-**One-Click AI Agent Prompt (Audit UX/DX Across Themes, Verify on the Glass & Add the Badge):**
+**One-Click AI Agent Prompts (Repo UX/DX Audit or Slop-Deck Makeover):**
 
 ```text
+# Web / App / CLI Audit:
 Run /hipster-ux, /hipster-dx, and /hipster-verify on this repository, complete all 5 interaction states (empty, loading, partial, populated, error) across light and dark themes, add ▸/▾ inline expansion drawers to any truncated table cells, verify every HTML inline <script> and CLI entry point passes live-glass verification, and then add the adaptive Hipster Verified badge to README.md.
+
+# Slop Deck -> Visual Masterpiece (PPTX / DOCX / PDF):
+Run /hipster-ux and /hipster-verify on draft-deck.pptx: apply our active corporate Brand Kit, turn every vague slide title into a 5-second action headline, cut bullet walls to <= 65 words per slide (>= 14pt) with deep prose moved to speaker notes, rotate slide archetypes (KPI callout, split comparison, diagram, annotated chart), and verify zero brand drift or OOXML text-box overflow via node hooks/glass.js --verify-brand.
 ```
 
 ---
 
 ## FAQ
+
+**How does Hipster turn an AI or corporate slop deck (`PPTX` / `DOCX` / `PDF`) into a visual masterpiece?**
+First, ingest your company's real brand kit once via `/hipster brand ingest <folder|brand-guide.pdf|url>` so Slick Sammy extracts exact hex palettes, display/body typography, logo lockups, and `.pptx`/`.potx`/`.docx`/`.dotx` masters locally into `~/.config/hipster/brands/<slug>.json` (never committed to git). Next, `/hipster-ux` strips `Calibri`/`Aptos` defaults and `"Click to add title"` slop, rewrites slide titles to pass the 5-Second Billboard Test, cuts walls of bullets down to `<= 65` words across rotating slide archetypes (offloading detail into speaker notes or a companion Word/PDF brief), and applies clean `@page` pagination to `DOCX`/`PDF` reports. Finally, `/hipster-verify` runs `node hooks/glass.js --verify-brand <file>` to deterministically catch off-brand colors, leaked Office fonts, placeholder slop, word-count walls, and OOXML text-box overflow before your meeting.
 
 **Why does Hipster ban canned preset themes and instead use reference synthesis + taste memory with anti-rut rotation?**
 Because preset themes and viral design-gallery templates create a thundering herd where every AI-built site looks identical. Hipster keeps Human Interface Design and UX psychology sciences invariant (5-Second Test, WCAG contrast, Fitts's/Hick's/Gestalt/Doherty laws, all 5 states), while keeping art direction flexible: deriving domain-fit semantic tokens from fresh references, learning your personal inclinations in local-only `~/.config/hipster/taste-profile.json`, rotating motifs/typography/layouts to prevent ruts, and stripping AI slop before shipping.

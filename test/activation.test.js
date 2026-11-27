@@ -9,6 +9,44 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const HOOKS = path.join(ROOT, 'hooks');
 const FAKE_AWS_KEY = 'AKIA' + '1234567890ABCDEF';
+const { matchesPersonaRelevance } = require('../hooks/activation');
+const { matchesPersonaIntent } = require('../hooks/ensemble');
+
+test('document and presentation prompts route to Hipster through both Crew matchers', () => {
+  const prompts = [
+    'Prepare the quarterly presentation',
+    'Improve this PowerPoint',
+    'Revise the keynote',
+    'Fix my slides',
+    'Review draft.ppt',
+    'Review draft.pptx',
+    'Review brief.doc',
+    'Review brief.docx',
+    'Review report.pdf',
+  ];
+  for (const matches of [matchesPersonaRelevance, matchesPersonaIntent]) {
+    for (const prompt of prompts) {
+      assert.strictEqual(matches('hipster', prompt), true, prompt);
+    }
+    for (const prompt of ['write a haiku about autumn leaves', 'update the doctor appointment', 'adjust the slideshowTimer variable']) {
+      assert.strictEqual(matches('hipster', prompt), false, prompt);
+    }
+  }
+});
+
+test('presentation requests stay silent in standby and hydrate Hipster after /crew on', () => {
+  const { tmpHome, env } = makeStandaloneEnv();
+  try {
+    const input = { session_id: 'presentation-crew', cwd: tmpHome };
+    const prompt = 'Improve this PowerPoint presentation';
+    assert.strictEqual(runHook('prompt.js', { ...input, prompt }, env), null);
+    runHook('prompt.js', { ...input, prompt: '/crew on' }, env);
+    const output = runHook('prompt.js', { ...input, prompt }, env);
+    assert.ok(output.hookSpecificOutput.additionalContext.includes('Slick Sammy'));
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
 
 function makeStandaloneEnv(extra = {}) {
   const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'hipster-standby-'));
