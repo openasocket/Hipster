@@ -9,6 +9,7 @@ description: >
   prefers cross-model-family verification, caps UX review↔fix loops at 3 rounds
   (INV-LLM-07), updates .hipster.json liveProofs, and emits [HIPSTER-VERIFIED].
 argument-hint: "[target-file-or-url] [--dom|--mobile|--desktop|--brand]"
+disable-model-invocation: true
 ---
 
 # Hipster Verify (`Slick Sammy` — Branch 3: Live-Glass Browser, Deck/Doc, Mobile, Desktop & Terminal Proof)

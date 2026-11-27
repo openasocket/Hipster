@@ -10,6 +10,7 @@ description: >
   /hipster-memory, /hipster memory, "inspect hipster memory", "pin preference",
   "forget memory", or "reset memory".
 argument-hint: "[inspect [bucket]|pin <id>|unpin <id>|edit <id> <text>|forget <id>|reset [bucket]]"
+disable-model-invocation: true
 ---
 
 # Hipster Unified 3-Tier Memory Inspector (`/hipster-memory`)

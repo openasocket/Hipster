@@ -10,6 +10,7 @@ description: >
   glass". Levels: lite, full (default), paranoid, off. Personas: samuel,
   samantha.
 argument-hint: "[lite|full|paranoid|off|persona samuel|samantha|brand|taste|memory|verify]"
+disable-model-invocation: true
 ---
 
 # Hipster (Slick Sammy — Samuel / Samantha)

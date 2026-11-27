@@ -1,4 +1,5 @@
 'use strict';
+const _act = require('./activation');
 // PreToolUse Live-Glass Script, Single-Owner Store & Censorship Guard (hooks/guard.js).
 //   full:     blocks ALL writes under .ai-audit/** (VIBES immutability),
 //             blocks ALL writes to .crew.json and ALL sibling persona stores (dynamically loaded
@@ -26,6 +27,8 @@ const {
   decodeJsonEscapes,
   buildInspectionViews,
   findSensitiveMatch,
+  stateDir,
+  defaultLevel,
 } = require('./lib');
 const {
   verifyHtmlInlineScripts,
@@ -515,7 +518,14 @@ if (require.main === module) {
   (async () => {
     if (process.env.HIPSTER_GUARD === '0') return;
     const input = await readInput();
-    const reason = check(input.tool_name, input.tool_input, readLevel(input.session_id), {
+    const _sid = input.session_id || input.sessionId || '';
+    const _sDir = typeof stateDir === 'function' ? stateDir(process.env) : null;
+    const _actRes = _act.resolveActivation('hipster', _sid, process.env, {
+      personaStateDir: _sDir,
+      defaultLevelFn: typeof defaultLevel === 'function' ? defaultLevel : null,
+    });
+    if (!_actRes.active) return;
+    const reason = check(input.tool_name, input.tool_input, _actRes.level, {
       cwd: input.cwd || process.cwd(),
       env: process.env,
     });
