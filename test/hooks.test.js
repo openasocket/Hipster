@@ -439,7 +439,8 @@ test('Option A: Smart Singleton vs. Multi-Peer Ensemble Coexistence and multi-ha
     CREW_CONFIG_DIR: path.join(soloHome, '.config', 'crew'),
     HIPSTER_STATE_DIR: tmpState(),
     XDG_CONFIG_HOME: tmpState(),
-    CREW_SOLO_PERSONA: '',
+    CREW_SOLO_PERSONA: '', CREW_ENABLED: '1',
+    CREW_ENABLED: '1',
   };
   const soloInfo = detectCrewEnsemble('hipster', soloRepo, soloEnv);
   assert.strictEqual(soloInfo.isEnsemble, false);
@@ -623,7 +624,8 @@ test('13-Persona Crew Universe Ensemble: canonical pipeline order, HeadHoncho le
       CREW_CONFIG_DIR: path.join(homeDir, '.config', 'crew'),
       HIPSTER_STATE_DIR: tmpState(),
       XDG_CONFIG_HOME: tmpState(),
-      CREW_SOLO_PERSONA: '',
+      CREW_SOLO_PERSONA: '', CREW_ENABLED: '1',
+    CREW_ENABLED: '1',
     };
   }
 
@@ -979,7 +981,7 @@ test('alpha-composited WCAG contrast catches translucent pills, static stray ove
 
   // 5. Stop hook blocks passive UI completion with 0 chrome-devtools/hipster-verifier runs,
   //    but exits cleanly on stop_hook_active, unrelated CREW_SOLO_PERSONA, or after live verification.
-  const baseEnv = { ...process.env, HIPSTER_STATE_DIR: tmpState(), HIPSTER_LEVEL: 'full', CREW_SOLO_PERSONA: '' };
+  const baseEnv = { ...process.env, HIPSTER_STATE_DIR: tmpState(), HIPSTER_LEVEL: 'full', CREW_SOLO_PERSONA: '', CREW_ENABLED: '1' };
   const unverifiedTranscript = JSON.stringify({ type: 'tool_use', name: 'Write', input: { file_path: 'public/app.js' } });
   const blocked = evaluateStopGate({ session_id: 'S-STOP-1', transcript_text: unverifiedTranscript, stop_hook_active: false }, baseEnv);
   assert.ok(blocked && blocked.decision === 'block', 'unverified UI edit must be blocked on Stop');

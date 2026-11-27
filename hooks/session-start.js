@@ -1,4 +1,5 @@
 'use strict';
+const _act = require('./activation');
 // SessionStart: load the Hipster ruleset for this session's level and active persona.
 // In Multi-Peer Ensemble mode (default lazy loading; CREW_EAGER_LOAD=1 for upfront):
 //   - Only the elected Ensemble Leader emits a compact Crew Roster Index (~250 tokens).
@@ -6,7 +7,7 @@
 // In Singleton mode (or CREW_SOLO_PERSONA=hipster), loads immediately.
 
 const path = require('path');
-const { readInput, readLevel, writeLevel, defaultPersona, stateDir, emitContext, rules } = require('./lib');
+const { readInput, readLevel, writeLevel, defaultPersona, stateDir, emitContext, rules, defaultLevel } = require('./lib');
 const { readProjectConfig, formatProjectContext } = require('./glass');
 const {
   detectCrewEnsemble,
@@ -57,13 +58,30 @@ function buildFullHipsterContext(input = {}, env = process.env, ensembleInfoOver
 function buildSessionContext(input = {}, env = process.env) {
   const safeInput = input || {};
   const safeEnv = env || process.env;
-  const level = readLevel(safeInput.session_id, safeEnv);
-  try { writeLevel(safeInput.session_id, level, safeEnv); } catch { /* best-effort */ }
-  if (level === 'off') return '';
+  const sessionId = safeInput.session_id || safeInput.sessionId || '';
+  const act = _act.resolveActivation('hipster', sessionId, safeEnv, {
+    personaStateDir: stateDir(safeEnv),
+    defaultLevelFn: typeof defaultLevel === 'function' ? defaultLevel : null,
+  });
+  if (!act.active) return '';
+  const level = act.level;
+  try { writeLevel(sessionId, level, safeEnv); } catch { /* best-effort */ }
 
   const cwd = safeInput.cwd || process.cwd();
   const ensembleInfo = detectCrewEnsemble('hipster', cwd, safeEnv);
-  if (shouldDeferSessionStart(ensembleInfo, safeEnv)) {
+  if (act.mode === 'crew') {
+    if (ensembleInfo.isEnsembleLeader || (ensembleInfo.installedPeers && ensembleInfo.installedPeers.length <= 1)) {
+      let roster = _act.formatCrewRosterBanner(ensembleInfo, level);
+      try {
+        const ctx = formatProjectContext(cwd, safeEnv, { includeCrew: true });
+        const peersLine = ctx && ctx.split('\n').find((l) => l.includes('Crew Peers [active]'));
+        if (peersLine) roster += '\n' + peersLine;
+      } catch { /* best-effort */ }
+      return roster;
+    }
+    return '';
+  }
+  if (shouldDeferSessionStart(ensembleInfo, safeEnv) && act.mode !== 'orchestrated' && act.mode !== 'persona' && act.mode !== 'env') {
     if (ensembleInfo.isEnsembleLeader) {
       let roster = formatEnsembleRosterIndex(ensembleInfo);
       try {
@@ -76,11 +94,12 @@ function buildSessionContext(input = {}, env = process.env) {
     return '';
   }
 
-  markPersonaHydrated('hipster', safeInput.session_id, stateDir(safeEnv));
+  _act.markHydrated('hipster', sessionId, stateDir(safeEnv));
+  markPersonaHydrated('hipster', sessionId, stateDir(safeEnv));
   return buildFullHipsterContext(safeInput, safeEnv, ensembleInfo, level);
 }
 
-module.exports = { buildSessionContext, buildFullHipsterContext };
+module.exports = { buildSessionContext, buildFullHipsterContext, buildFullContext: buildFullHipsterContext };
 
 if (require.main === module) {
   (async () => {

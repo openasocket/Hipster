@@ -8,6 +8,7 @@ description: >
   broken-script/brand-drift/censorship guard blocks, and .ai-audit/ VIBES
   metrics. Use for /hipster-gain, "hipster stats", or "what has sammy
   verified".
+disable-model-invocation: true
 ---
 
 # Hipster Gain (`Slick Sammy` — Local UX/DX, Brand Kit, Taste Profile & Live-Glass Telemetry)

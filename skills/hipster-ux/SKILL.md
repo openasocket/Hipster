@@ -11,6 +11,7 @@ description: >
   brand", "a11y audit", "remove AI slop", "fix the layout", or "check UI
   states".
 argument-hint: "[--ci]"
+disable-model-invocation: true
 ---
 
 # Hipster UX (`Slick Sammy` — Branch 1: HID Hierarchy, Brand Systems, Deck/Doc Craft, Flexible Art Direction, Anti-Slop, 5 States & A11y)

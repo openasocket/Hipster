@@ -6,6 +6,7 @@ description: >
   truth. Use for /hipster-dx, "dx review", "clean up CLI errors", "improve
   onboarding", or "check docs parity".
 argument-hint: "[--ci]"
+disable-model-invocation: true
 ---
 
 # Hipster DX (`Slick Sammy` — Branch 2: CLI Ergonomics, Human Copy & Docs Truth)
