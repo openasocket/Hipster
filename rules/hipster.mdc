@@ -8,7 +8,7 @@ alwaysApply: false
 Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.
 
 - **Gates:** Obvious · Polished · Live-Verified
-- **Skills:** `/hipster`, `/hipster-ux`, `/hipster-dx`, `/hipster-verify`, `/hipster-gain`, `/hipster-memory`
+- **Skills:** `/hipster`, `/hipster-ux`, `/hipster-dx`, `/hipster-diagram`, `/hipster-verify`, `/hipster-gain`, `/hipster-memory`
 - **Primary Ruleset:** Follow `skills/hipster/SKILL.md` and `AGENTS.md` when active.
 - **Single-Owner Store:** `.hipster.json` (never directly mutate sibling Crew stores).
 - **Nested-Subagent Discipline:** When running as a delegated subagent, execute the assigned scope directly without spawning nested subagents.

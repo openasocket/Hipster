@@ -38,6 +38,7 @@ const { buildFullHipsterContext } = require('./session-start');
 const {
   verifyFileOrDirScripts,
   verifyLiveGlassSurface,
+  verifyHtmlInlineScripts,
   resolveWorktreePortBase,
   formatToolingSummaryLine,
   readProjectConfig,
@@ -49,6 +50,11 @@ const {
   formatCrewContext,
   formatGainSummary,
 } = require('./glass');
+const {
+  verifyDiagramFile,
+  extractLegacyDiagramFile,
+  formatDiagramTypesSummary,
+} = require('./diagram');
 const {
   normalizeBrandSlug,
   normalizeBrandMode,
@@ -69,10 +75,26 @@ const {
   resetMemory,
 } = require('./memory');
 
+function parseDiagramArgs(argStr) {
+  const s = String(argStr || '').trim();
+  if (!s) return { action: 'diagram', op: 'guide', value: '' };
+  const tok = s.split(/\s+/);
+  const op = tok[0].toLowerCase();
+  const restArg = s.slice(tok[0].length).trim();
+  if (op === 'types' || op === 'list') return { action: 'diagram', op: 'types', value: '' };
+  if (op === 'verify' || op === 'check') return restArg ? { action: 'diagram', op: 'verify', value: restArg } : 'unknown';
+  if (op === 'import' || op === 'extract') return restArg ? { action: 'diagram', op: 'import', value: restArg } : 'unknown';
+  return { action: 'diagram', op: 'create', value: s };
+}
+
 function parseCommand(prompt) {
   const raw = String(prompt || '').trim();
   const p = raw.toLowerCase();
   if (/^(stop hipster|hipster off|stop sammy|sammy off)\b/.test(p)) return 'off';
+  if (/^[/@$](?:hipster(?::hipster)?|sammy|samuel|samantha)-diagram(?:\s+([\s\S]+))?$/i.test(raw)) {
+    const mD = raw.match(/^[/@$](?:hipster(?::hipster)?|sammy|samuel|samantha)-diagram(?:\s+([\s\S]+))?$/i);
+    return parseDiagramArgs(mD && mD[1] ? mD[1] : '');
+  }
   if (/^[/@$](?:hipster(?::hipster)?|sammy|samuel|samantha)-verify(?:\s+([\s\S]+))?$/i.test(raw)) {
     const mV = raw.match(/^[/@$](?:hipster(?::hipster)?|sammy|samuel|samantha)-verify(?:\s+([\s\S]+))?$/i);
     return { action: 'verify', value: (mV && mV[1] ? mV[1].trim() : '') };
@@ -113,8 +135,11 @@ function parseCommand(prompt) {
     if (sub === 'taste') return { action: 'taste', op: 'show', value: '' };
     if (sub === 'brand') return { action: 'brand', op: 'show', value: '' };
     if (sub === 'memory') return { action: 'memory', op: 'inspect', value: '' };
+    if (sub === 'diagram') return { action: 'diagram', op: 'guide', value: '' };
     return 'unknown';
   }
+
+  if (sub === 'diagram') return parseDiagramArgs(rest.slice(7).trim());
 
   if (sub === 'persona') {
     const pers = normalizePersona(tokens[1]);
@@ -288,7 +313,66 @@ async function handleBrandSubcommand(cmd, cwd, env = process.env) {
   return '';
 }
 
+function handleDiagramSubcommand(cmd, cwd, env = process.env) {
+  if (cmd.op === 'types') {
+    return formatDiagramTypesSummary(cwd, env);
+  }
+  if (cmd.op === 'verify') {
+    const cfg = readProjectConfig(cwd, env);
+    const slug = (cfg && cfg.brand) || '';
+    const mode = (cfg && cfg.brandMode) || 'strict';
+    const prof = slug ? readBrandProfile(slug, env) : null;
+    const res = verifyDiagramFile(cmd.value, cwd, {
+      brandProfile: prof,
+      brandMode: mode,
+      verifyHtmlInlineScripts,
+    });
+    writeProjectConfig(cwd, {
+      glassStatus: res.valid ? 'verified-diagram' : 'failed',
+      addProof: {
+        flow: `Diagram geometry & contract verify (${cmd.value})`,
+        surface: res.surface,
+        status: res.valid ? 'passed' : 'failed',
+        exitCode: res.valid ? 0 : 1,
+      },
+    }, env);
+    if (!res.valid) {
+      const errLines = res.errors.map((e) => `${e.code}@line ${e.line}: ${e.message}`).join('; ');
+      return `HIPSTER Diagram Verification FAILED (exit 1; ${res.errors.length} error(s)): ${errLines}\n\n${formatProjectContext(cwd, env)}`;
+    }
+    const warnNote = res.warnings.length > 0 ? ` (${res.warnings.length} warning(s): ${res.warnings.map((w) => w.message).join('; ')})` : '';
+    return `HIPSTER Diagram Verification PASSED (exit 0; ${res.file}, ${res.svgCount} SVG(s), ${res.stats.nodes} node(s), ${res.stats.connectors} connector(s))${warnNote}.\n\n${formatProjectContext(cwd, env)}`;
+  }
+  if (cmd.op === 'import') {
+    const ext = extractLegacyDiagramFile(cmd.value, cwd);
+    if (!ext.valid) {
+      return `HIPSTER Diagram Import FAILED: ${ext.error}`;
+    }
+    const nodePreview = ext.nodes.slice(0, 12).map((n) => `${n.id} ("${n.label}"${n.zone ? ` in ${n.zone}` : ''})`).join(', ');
+    const edgePreview = ext.edges.slice(0, 15).map((e) => `${e.from} -[${e.label || e.style}]-> ${e.to}`).join('; ');
+    return [
+      `HIPSTER Diagram Import (${ext.format} -> suggested type: ${ext.suggestedType})`,
+      `  Source: ${ext.file || cmd.value} · ${ext.nodes.length} node(s), ${ext.edges.length} edge(s), ${ext.zones.length} zone(s)${ext.overBudget ? ' · OVER BUDGET (split into overview + detail)' : ''}`,
+      ext.zones.length ? `  Zones: ${ext.zones.join(', ')}` : '',
+      nodePreview ? `  Nodes: ${nodePreview}` : '',
+      edgePreview ? `  Edges: ${edgePreview}` : '',
+      'Next: Follow skills/hipster-diagram/SKILL.md to redraw as standalone HTML+SVG with data-hipster-diagram="1", then run node hooks/glass.js --verify-diagram <output.html>.',
+    ].filter(Boolean).join('\n');
+  }
+  const summary = formatDiagramTypesSummary(cwd, env);
+  const taskLine = cmd.value ? `\nDiagram Request: ${cmd.value}` : '';
+  return [
+    'HIPSTER DIAGRAM MODE ACTIVE (`skills/hipster-diagram/SKILL.md`):',
+    summary,
+    'Execution checklist: mark <html data-hipster-diagram="1">, enforce active Brand Kit > User Taste > domain-grounded tokens (max 1-2 accent focal nodes, 1px borders, zero shadows), keep <= 9 nodes / <= 12 edges, follow 5-layer paint order, and verify with `node hooks/glass.js --verify-diagram <file>` before replying.',
+    formatProjectContext(cwd, env),
+  ].filter(Boolean).join('\n\n') + taskLine;
+}
+
 function handleSubcommand(cmd, cwd, env = process.env) {
+  if (cmd.action === 'diagram') {
+    return handleDiagramSubcommand(cmd, cwd, env);
+  }
   if (cmd.action === 'brand') {
     return handleBrandSubcommand(cmd, cwd, env);
   }
@@ -381,7 +465,7 @@ function handleSubcommand(cmd, cwd, env = process.env) {
   }
 
   if (cmd.action === 'tooling') {
-    return `HIPSTER Live-Glass Validation Stack:\n${formatToolingSummaryLine()}\n\n${formatProjectContext(cwd)}`;
+    return `HIPSTER Live-Glass Validation Stack:\n${formatToolingSummaryLine(env)}\n\n${formatProjectContext(cwd, env)}`;
   }
 
   if (cmd.action === 'verify') {
@@ -599,8 +683,12 @@ function _handleActivatedPrompt(input, env = process.env) {
     return _act.formatPersonaStatusLine('Hipster', 'hipster', actBefore);
   }
 
-  // 5. Known subcommands (map, load, memory, triage, verify, persona, share, etc.)
+  // 5. Known subcommands (map, load, memory, triage, verify, persona, share, diagram, etc.)
   if (typeof cmd === 'object' && cmd.action) {
+    if (cmd.action === 'diagram' && (cmd.op === 'create' || cmd.op === 'guide')) {
+      const oneLevel = actBefore.active ? actBefore.level : defLvl;
+      _act.writePersonaSessionState('hipster', sessionId, { oneShot: true, oneShotLevel: oneLevel }, safeEnv, sDir);
+    }
     return null; // delegate to native main() subcommand handler
   }
 
@@ -661,7 +749,7 @@ async function main() {
   if (cmd === 'unknown') {
     emitContext(
       'UserPromptSubmit',
-      `HIPSTER: unknown command or level. Use lite, full, paranoid, off, persona samuel|samantha, brand [ingest|use|mode|set|verify|list|unbind], taste [like|avoid|ref|record|reset], memory [inspect|pin|unpin|edit|forget|reset], verify [path|--dom|--mobile], tooling, flow <text>, invariant <rule>, friction <text>, share on|off, crew, or gain. Level stays ${current}.`
+      `HIPSTER: unknown command or level. Use lite, full, paranoid, off, persona samuel|samantha, diagram [verify|import|types|<prompt>], brand [ingest|use|mode|set|verify|list|unbind], taste [like|avoid|ref|record|reset], memory [inspect|pin|unpin|edit|forget|reset], verify [path|--dom|--mobile], tooling, flow <text>, invariant <rule>, friction <text>, share on|off, crew, or gain. Level stays ${current}.`
     );
     return;
   }

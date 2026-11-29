@@ -31,6 +31,18 @@ const {
   verifyArtifactFileAgainstBrand,
   formatBrandContext,
 } = require('./brand');
+const {
+  DIAGRAM_TYPES,
+  verifyDiagramContent,
+  verifyDiagramFile,
+  extractLegacyDiagram,
+  extractLegacyDiagramFile,
+  formatDiagramTypesSummary,
+} = require('./diagram');
+const {
+  resolveRuntimeToolingPolicy,
+  formatRuntimeToolingLine,
+} = require('./tooling');
 
 const CONTEXT_BUDGET = Number(process.env.HIPSTER_CONTEXT_CHARS || 1500);
 const MAX_JSONL_LINE_BYTES = 4096;
@@ -94,6 +106,7 @@ const ALLOWED_GLASS_STATUS = new Set([
   'verified-live-desktop',
   'verified-live-cli',
   'verified-vm-script',
+  'verified-diagram',
   'needs-verification',
   'failed',
 ]);
@@ -511,8 +524,11 @@ function environmentManifestPath(env = process.env) {
   return path.join(configBase(env), 'hipster', 'environment.json');
 }
 
-function writeEnvironmentManifest(env = process.env) {
+function writeEnvironmentManifest(env = process.env, extras = {}) {
   const manifest = detectGlassTooling(env);
+  if (extras && extras.toolingIntegration) {
+    manifest.toolingIntegration = extras.toolingIntegration;
+  }
   try {
     const fp = environmentManifestPath(env);
     fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
@@ -1600,6 +1616,7 @@ function formatProjectContext(root = process.cwd(), env = process.env, options =
     lines.push(`Worktree Port Base: CREW_PORT_BASE=${portBase} (slot ${portBase}-${portBase + WORKTREE_PORT_SLOT_SIZE - 1}; bind live servers here, never :3000/:1420)`);
   }
   lines.push(formatToolingSummaryLine(env));
+  lines.push(formatRuntimeToolingLine(root, env));
   if (options.includeCrew !== false) {
     const crew = formatCrewContext(root, env);
     if (crew) lines.push(crew);
@@ -1659,6 +1676,8 @@ module.exports = {
   readEnvironmentManifest,
   environmentManifestPath,
   formatToolingSummaryLine,
+  resolveRuntimeToolingPolicy,
+  formatRuntimeToolingLine,
   listHtmlFiles,
   sanitizeText,
   sanitizeProjectConfig,
@@ -1682,6 +1701,12 @@ module.exports = {
   appendCrewInboxProposal,
   formatProjectContext,
   formatGainSummary,
+  DIAGRAM_TYPES,
+  verifyDiagramContent,
+  verifyDiagramFile,
+  extractLegacyDiagram,
+  extractLegacyDiagramFile,
+  formatDiagramTypesSummary,
   CREW_PEER_FILES,
   RAINMAKER_INBOX_FILE,
   MAX_JSONL_LINE_BYTES,
@@ -1715,6 +1740,25 @@ if (require.main === module) {
       const res = await probeDesktopCdpPort(portArg ? Number(portArg) : undefined, 1500, process.env);
       process.stdout.write(JSON.stringify(res, null, 2) + '\n');
       if (res.portIsolated === false) process.exitCode = 1;
+    } else if (args.includes('--diagram-types')) {
+      process.stdout.write(formatDiagramTypesSummary(process.cwd(), process.env) + '\n');
+    } else if (args.includes('--import-diagram')) {
+      const target = args.find((a) => !a.startsWith('-')) || '';
+      const res = extractLegacyDiagramFile(target, process.cwd());
+      process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+      process.exitCode = res.valid ? 0 : 1;
+    } else if (args.includes('--verify-diagram')) {
+      const target = args.find((a) => !a.startsWith('-')) || '';
+      const cfg = readProjectConfig(process.cwd(), process.env);
+      const prof = cfg && cfg.brand ? readBrandProfile(cfg.brand, process.env) : null;
+      const mode = (cfg && cfg.brandMode) || 'strict';
+      const res = verifyDiagramFile(target, process.cwd(), {
+        brandProfile: prof,
+        brandMode: mode,
+        verifyHtmlInlineScripts,
+      });
+      process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+      process.exitCode = res.valid ? 0 : 1;
     } else if (args.includes('--verify-brand')) {
       const target = args.find((a) => !a.startsWith('-')) || '';
       const cfg = readProjectConfig(process.cwd(), process.env);
@@ -1725,7 +1769,18 @@ if (require.main === module) {
       process.exitCode = res.valid ? 0 : 1;
     } else if (args.includes('--verify')) {
       const target = args.find((a) => !a.startsWith('-')) || '';
-      if (/\.(?:pptx|potx|docx|dotx|pdf)$/i.test(target)) {
+      if (/\.svg$/i.test(target)) {
+        const cfg = readProjectConfig(process.cwd(), process.env);
+        const prof = cfg && cfg.brand ? readBrandProfile(cfg.brand, process.env) : null;
+        const mode = (cfg && cfg.brandMode) || 'strict';
+        const res = verifyDiagramFile(target, process.cwd(), {
+          brandProfile: prof,
+          brandMode: mode,
+          verifyHtmlInlineScripts,
+        });
+        process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+        process.exitCode = res.valid ? 0 : 1;
+      } else if (/\.(?:pptx|potx|docx|dotx|pdf)$/i.test(target)) {
         const cfg = readProjectConfig(process.cwd(), process.env);
         const prof = cfg && cfg.brand ? readBrandProfile(cfg.brand, process.env) : null;
         const mode = (cfg && cfg.brandMode) || 'strict';

@@ -41,6 +41,7 @@ Hipster/
 │   ├── hipster/SKILL.md             # Core Taste & Friction Ladder, Grounded Candor & 3 Gates (Obvious, Polished, Live-Verified)
 │   ├── hipster-ux/SKILL.md          # Branch 1: Visual hierarchy, slop-deck-to-masterpiece PPTX/DOCX/PDF craft, Brand Kits, 5 states, a11y
 │   ├── hipster-dx/SKILL.md          # Branch 2: 1-command CLI ergonomics, human error copy, README/docs truth
+│   ├── hipster-diagram/SKILL.md     # Editorial HTML+SVG diagrams, 5-layer paint order, geometry/text-fit budgets & legacy import
 │   ├── hipster-verify/SKILL.md      # Branch 3: Live-glass E2E DOM/vm.Script compilation, PPTX/DOCX/PDF brand/overflow & CLI proof
 │   ├── hipster-memory/SKILL.md      # Unified $CREW_CONFIG_DIR 3-Tier Memory inspector & Compartment Wall audit
 │   └── hipster-gain/SKILL.md        # Local telemetry: UX friction removed, brand/taste status, live-glass proofs, broken scripts caught
@@ -49,6 +50,7 @@ Hipster/
 │   ├── activation.js                # Standalone standby default, one-shot /hipster <prompt> & /crew on|off coordinator
 │   ├── ensemble.js                  # Dynamic §4.5 self-describing persona discovery & lazy ensemble loader
 │   ├── brand.js                     # Local Corporate Brand Kit ingestor & PPTX/DOCX/PDF/HTML/CSS/SVG deterministic verifier
+│   ├── diagram.js                   # Zero-dep SVG geometry/text-fit verifier (--verify-diagram) & legacy importer (--import-diagram)
 │   ├── lib.js                       # Level, persona (samuel|samantha), rules loader, censorship & telemetry helpers
 │   ├── memory.js                    # Unified $CREW_CONFIG_DIR 3-Tier Memory store, Compartment Wall & GRPO signals
 │   ├── glass.js                     # .hipster.json reader/writer, inline HTML <script> vm.Script verifier, Headless Chrome CDP
