@@ -38,6 +38,7 @@ const {
   MAX_JSONL_LINE_BYTES,
 } = require('./glass');
 const { readBrandProfile, checkTextContentAgainstBrand } = require('./brand');
+const { verifyDiagramContent } = require('./diagram');
 
 const SECRETS = [
   ['private key', /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/],
@@ -466,6 +467,15 @@ function check(tool, input, level, ctx = {}) {
     }
   }
 
+  // 6b. Deterministic SVG Diagram Geometry & Text-Fit Gate (data-hipster-diagram writes)
+  if (tool === 'Write' && (isHtmlSurface(where, text) || /\.svg$/i.test(where)) && /\bdata-hipster-diagram\b/i.test(text)) {
+    const diagRes = verifyDiagramContent(text, path.basename(where) || 'diagram.html', { verifyHtmlInlineScripts });
+    if (!diagRes.valid && diagRes.errors.length > 0) {
+      const topErrs = diagRes.errors.slice(0, 3).map((e) => `[${e.code}@line ${e.line}] ${e.message}`).join('; ');
+      return `hipster (diagram gate) blocked this Write to ${where}: ${topErrs}. Fix SVG geometry, text-fit width budget, or accessibility contract before saving.`;
+    }
+  }
+
   // 7. Strict Brand Adherence Gate on full HTML/CSS/SVG Write (zero subprocess/network I/O, <5ms)
   if (tool === 'Write' && ctx && ctx.cwd && isBrandGatedSurface(where, text)) {
     try {
@@ -532,7 +542,9 @@ if (require.main === module) {
     if (reason) {
       const kind = reason.includes('live-glass gate')
         ? 'broken-inline-script'
-        : reason.includes('brand strict gate')
+        : reason.includes('diagram gate')
+          ? 'diagram-geometry'
+          : reason.includes('brand strict gate')
           ? 'brand-drift'
           : reason.includes('VIBES')
             ? 'vibes-tamper'

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+
+const { migrateCodexConfig } = require('./codex-config');
 // Cross-platform (Windows, macOS, Linux) auto-discovery installer, harness updater,
 // and Live-Glass Validation Toolchain provisioner for Hipster (Slick Sammy).
 //
@@ -19,6 +21,12 @@ const { syncCursorHarness, mergeCursorHooksJson } = require('./cursor-sync');
 const { detectGlassTooling, writeEnvironmentManifest } = require('../hooks/glass');
 const { getCrewConfigDir, validatePersonaDescriptor } = require('../hooks/ensemble');
 const { atomicWriteJson } = require('../hooks/lib');
+const {
+  normalizeToolingMode,
+  resolveInstallerToolingOptions,
+  writePersistedToolingConfig,
+  hipsterConfigPath,
+} = require('../hooks/tooling');
 
 const ROOT = path.resolve(__dirname, '..');
 const REPO_SLUG = 'openasocket/Hipster';
@@ -332,7 +340,8 @@ function syncClaudeCode(binPath, home, version, commitSha, opts) {
 }
 
 function syncCodex(binPath, home, version, opts) {
-  const codexRoot = path.join(home, '.codex');
+  migrateCodexConfig({ home, env: opts.env, binary: binPath, dryRun: opts.dryRun });
+  const codexRoot = opts.env.CODEX_HOME || path.join(home, '.codex');
   const hasDir = fs.existsSync(codexRoot);
   if (!binPath && !hasDir) return { harness: 'OpenAI Codex', detected: false, action: 'skipped (not installed)' };
   if (opts.dryRun) {
@@ -540,11 +549,73 @@ function syncPiAndOpenCode(bins, home, version, opts) {
   return results;
 }
 
+function parseCliArgs(argv = []) {
+  const opts = {
+    dryRun: false,
+    installBrowser: false,
+    json: false,
+    help: false,
+    sloptimizeMode: undefined,
+    graphNavigationMode: undefined,
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--dry-run') opts.dryRun = true;
+    else if (arg === '--install-browser') opts.installBrowser = true;
+    else if (arg === '--json') opts.json = true;
+    else if (arg === '--no-pull') continue;
+    else if (arg === '--help' || arg === '-h') opts.help = true;
+    else if (arg === '--sloptimize') opts.sloptimizeMode = 'enabled';
+    else if (arg === '--no-sloptimize') opts.sloptimizeMode = 'disabled';
+    else if (arg.startsWith('--sloptimize=')) {
+      const val = arg.slice('--sloptimize='.length);
+      if (!val.trim()) {
+        throw new Error('Invalid --sloptimize: expected auto, enabled, or disabled');
+      }
+      opts.sloptimizeMode = normalizeToolingMode(val, '--sloptimize');
+    } else if (arg === '--graph-nav') opts.graphNavigationMode = 'enabled';
+    else if (arg === '--no-graph-nav') opts.graphNavigationMode = 'disabled';
+    else if (arg.startsWith('--graph-nav=')) {
+      const val = arg.slice('--graph-nav='.length);
+      if (!val.trim()) {
+        throw new Error('Invalid --graph-nav: expected auto, enabled, or disabled');
+      }
+      opts.graphNavigationMode = normalizeToolingMode(val, '--graph-nav');
+    } else {
+      throw new Error(`Unknown option: ${String(arg).slice(0, 80)}`);
+    }
+  }
+
+  return opts;
+}
+
+function formatUsage() {
+  return [
+    'Usage: node scripts/install-all.js [options]',
+    '',
+    'Options:',
+    '  --dry-run                              Preview harness sync and tooling policy without writing files',
+    '  --install-browser                      Attempt headless Chrome provisioning when missing',
+    '  --json                                 Emit machine-readable JSON report',
+    '  --sloptimize[=auto|enabled|disabled]   Configure SlopTimize (st) token-savings mode (default: auto)',
+    '  --no-sloptimize                        Disable SlopTimize (st) token-savings prefixing',
+    '  --graph-nav[=auto|enabled|disabled]    Configure RustyGraphify graph-navigation mode (default: auto)',
+    '  --no-graph-nav                         Disable RustyGraphify graph navigation',
+    '  -h, --help                             Show this help message',
+  ].join('\n');
+}
+
 function provisionEnvironmentTooling(options = {}) {
   const env = options.env || process.env;
   const dryRun = Boolean(options.dryRun);
   const installBrowser = Boolean(options.installBrowser);
   const npxBin = findBinaryOnPath('npx', env);
+  const toolingIntegration = resolveInstallerToolingOptions({
+    env,
+    sloptimizeMode: options.sloptimizeMode,
+    graphNavigationMode: options.graphNavigationMode,
+  });
 
   let tooling = detectGlassTooling(env);
 
@@ -560,7 +631,8 @@ function provisionEnvironmentTooling(options = {}) {
   }
 
   if (!dryRun) {
-    writeEnvironmentManifest(env);
+    writePersistedToolingConfig(toolingIntegration, env);
+    writeEnvironmentManifest(env, { toolingIntegration });
   }
 
   const capabilities = [
@@ -614,6 +686,8 @@ function provisionEnvironmentTooling(options = {}) {
     tooling,
     capabilities,
     provisioningNotes,
+    toolingIntegration,
+    configPath: hipsterConfigPath(env),
   };
 }
 
@@ -740,7 +814,13 @@ function syncAllHarnesses(options = {}) {
     syncCursorHarness({ rootDir: ROOT, pluginId: 'hipster', version, env, home, dryRun, syncItems: SYNC_ITEMS }),
   ];
 
-  const envProvision = provisionEnvironmentTooling({ env, dryRun, installBrowser });
+  const envProvision = provisionEnvironmentTooling({
+    env,
+    dryRun,
+    installBrowser,
+    sloptimizeMode: options.sloptimizeMode,
+    graphNavigationMode: options.graphNavigationMode,
+  });
   const registry = registerPersonaPresence({ env, dryRun });
 
   return {
@@ -750,6 +830,7 @@ function syncAllHarnesses(options = {}) {
     results,
     registry,
     tooling: envProvision.tooling,
+    toolingIntegration: envProvision.toolingIntegration,
     capabilities: envProvision.capabilities,
   };
 }
@@ -771,6 +852,10 @@ function formatSyncReport(report) {
     const regIcon = report.registry.registered ? '✓' : '○';
     lines.push(`  ${regIcon} Crew Presence     : ${report.registry.action}`);
   }
+  if (report.toolingIntegration) {
+    const t = report.toolingIntegration;
+    lines.push(`  ✓ Tooling Policy    : sloptimize=${t.sloptimize} · graph-nav=${t.graphNavigation}${report.dryRun ? ' (dry-run)' : ''}`);
+  }
 
   if (Array.isArray(report.capabilities) && report.capabilities.length > 0) {
     lines.push('');
@@ -787,13 +872,25 @@ function formatSyncReport(report) {
 }
 
 if (require.main === module) {
-  const args = process.argv.slice(2);
-  const dryRun = args.includes('--dry-run');
-  const installBrowser = args.includes('--install-browser');
-  const asJson = args.includes('--json');
+  let opts;
+  try {
+    opts = parseCliArgs(process.argv.slice(2));
+  } catch (err) {
+    process.stderr.write(`Error: ${err && err.message ? err.message : String(err)}\n\n${formatUsage()}\n`);
+    process.exit(1);
+  }
+  if (opts.help) {
+    process.stdout.write(formatUsage() + '\n');
+    process.exit(0);
+  }
 
-  const report = syncAllHarnesses({ dryRun, installBrowser });
-  if (asJson) {
+  const report = syncAllHarnesses({
+    dryRun: opts.dryRun,
+    installBrowser: opts.installBrowser,
+    sloptimizeMode: opts.sloptimizeMode,
+    graphNavigationMode: opts.graphNavigationMode,
+  });
+  if (opts.json) {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   } else {
     process.stdout.write(formatSyncReport(report) + '\n');
@@ -810,4 +907,8 @@ module.exports = {
   provisionEnvironmentTooling,
   syncAllHarnesses,
   formatSyncReport,
+  parseCliArgs,
+  formatUsage,
+  normalizeToolingMode,
+  resolveInstallerToolingOptions,
 };

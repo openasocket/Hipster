@@ -56,7 +56,7 @@ function run(hook, input, env = {}) {
 }
 
 function tmpState() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'hp-test-'));
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hp-test-')));
 }
 
 test('verifyHtmlInlineScripts compiles valid inline <script> blocks and catches syntax errors with line numbers', () => {

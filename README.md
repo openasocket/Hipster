@@ -29,7 +29,7 @@
   <img src="https://img.shields.io/badge/live--glass-vm.Script%20%2B%20Desktop%2FMobile%20CDP%20Verified-C84B31?style=flat-square&labelColor=F4EFE6&color=C84B31" alt="vm.Script + Desktop/Mobile CDP Verified">
   <img src="https://img.shields.io/badge/DX-1--Command%20Zero--Config%20Ergonomics-B45309?style=flat-square&labelColor=F4EFE6&color=B45309" alt="1-Command Zero-Config Ergonomics">
   <a href="https://www.itsavibe.ai"><img src="https://img.shields.io/badge/provenance-VIBES%20Audit%20%26%20Local%20Telemetry-1D4ED8?style=flat-square&labelColor=F4EFE6&color=1D4ED8" alt="VIBES Audit & Local Telemetry"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-v0.2.5%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.5 AGPL-3.0-only"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/version-v0.2.6%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.6 AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
@@ -167,6 +167,7 @@ And enforces the **Three Gates of Hipster** from line one:
 | `hipster` | Applies the 4 framing questions, 5-rung Taste & Friction Elimination Ladder, Grounded Candor contract, and 3 gates across websites, apps, **PowerPoint decks (`PPTX`), Word/PDF briefs, and CLIs** ([`skills/hipster/SKILL.md`](skills/hipster/SKILL.md))—turning slop decks and rough UIs into visual masterpieces across `lite`, `full`, `paranoid`, and `off` levels (`samuel` $\leftrightarrow$ `samantha`). |
 | `hipster-ux` | Crafts or audits websites, apps, **PowerPoint presentations (`PPTX`), and Word/PDF documents**—turning slop decks into visual masterpieces via the 5-Second Billboard Test, rotating slide archetypes, local Corporate Brand Kits (`strict`/`flexible`/`off`), reference-driven art direction (zero preset themes), user taste memory with anti-rut rotation, AI-slop elimination, all 5 UI states, inline `▸`/`▾` drawers, and WCAG `a11y` ([`skills/hipster-ux/SKILL.md`](skills/hipster-ux/SKILL.md)), including `--ci` gate mode. |
 | `hipster-dx` | Audits or polishes 1-command onboarding, zero-config CLI ergonomics, actionable human error copy, and README/docs truth parity ([`skills/hipster-dx/SKILL.md`](skills/hipster-dx/SKILL.md)), including `--ci` gate mode. |
+| `hipster-diagram` | Crafts and verifies editorial-grade standalone HTML+SVG diagrams (`--verify-diagram`) with 5-layer paint order, calibrated text-fit budgets, geometric overlap/port/border checks, Brand Kit/Taste binding, and Mermaid/Draw.io/Excalidraw/PlantUML import (`--import-diagram`) ([`skills/hipster-diagram/SKILL.md`](skills/hipster-diagram/SKILL.md)). |
 | `hipster-verify` | Runs deterministic live-glass and deliverable verification (**`PPTX`/`DOCX`/`PDF` brand, placeholder, bullet-wall & OOXML overflow audits**, `new vm.Script()` inline script compilation, Headless Chrome desktop/mobile DOM rendering, desktop CDP probe, and cold-start CLI execution), updates `.hipster.json` `liveProofs`, and emits `[HIPSTER-VERIFIED]` ([`skills/hipster-verify/SKILL.md`](skills/hipster-verify/SKILL.md)). |
 | `hipster-memory` | Inspects, pins, edits, forgets, and resets Hipster's unified `$CREW_CONFIG_DIR` 3-Tier Memory buckets (`preferences`, `insights`, `learned-skills`, `dead-ends`) while enforcing Hard Compliance Compartment Wall isolation and Anti-Memory-Poisoning rules ([`skills/hipster-memory/SKILL.md`](skills/hipster-memory/SKILL.md)). |
 | `hipster-gain` | Local UX/DX, active Brand Kit, Taste Profile & live-glass scoreboard ([`skills/hipster-gain/SKILL.md`](skills/hipster-gain/SKILL.md)): active persona, design invariants, friction removed, `liveProofs`, `PreToolUse` broken-script & brand-drift catches, and active validation stack. |
@@ -275,14 +276,14 @@ Glass/CLI proof:
 
 | Host | What it loads |
 |---|---|
-| **Claude Code** | Full plugin: loads [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), the six skills, native subagents (`@hipster`, `@hipster-verifier`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json) (`SessionStart`, `SubagentStart`, `UserPromptSubmit`, and `PreToolUse` live-glass `<script>` & censorship guard), and [`.mcp.json`](.mcp.json) (`chrome-devtools-mcp`). |
-| **OpenAI Codex** | Full plugin: loads [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), the six skills (`$hipster`, `$hipster-ux`, `$hipster-dx`, `$hipster-verify`, `$hipster-memory`, `$hipster-gain`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json), and wires `[mcp_servers.chrome-devtools]` into `~/.codex/config.toml`. |
-| **GitHub Copilot CLI** | Loads [`.github/plugin/plugin.json`](.github/plugin/plugin.json) (the six skills), [`AGENTS.md`](AGENTS.md) / [`.github/copilot-instructions.md`](.github/copilot-instructions.md), and uses `node hooks/glass.js` for Headless Chrome desktop/mobile CDP & `PPTX`/`DOCX`/`PDF` brand verification. |
-| **Antigravity CLI (`agy`)** | Loads [`plugin.json`](plugin.json) (the six skills), [`AGENTS.md`](AGENTS.md), and auto-wires `chrome-devtools-mcp` in `~/.gemini/config/mcp_config.json` alongside `chrome-devtools-plugin`. |
+| **Claude Code** | Full plugin: loads [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), the seven skills, native subagents (`@hipster`, `@hipster-verifier`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json) (`SessionStart`, `SubagentStart`, `UserPromptSubmit`, and `PreToolUse` live-glass `<script>` & censorship guard), and [`.mcp.json`](.mcp.json) (`chrome-devtools-mcp`). |
+| **OpenAI Codex** | Full plugin: loads [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), the seven skills (`$hipster`, `$hipster-ux`, `$hipster-dx`, `$hipster-diagram`, `$hipster-verify`, `$hipster-memory`, `$hipster-gain`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json), and wires `[mcp_servers.chrome-devtools]` into `~/.codex/config.toml`. |
+| **GitHub Copilot CLI** | Loads [`.github/plugin/plugin.json`](.github/plugin/plugin.json) (the seven skills), [`AGENTS.md`](AGENTS.md) / [`.github/copilot-instructions.md`](.github/copilot-instructions.md), and uses `node hooks/glass.js` for Headless Chrome desktop/mobile CDP & `PPTX`/`DOCX`/`PDF` brand verification. |
+| **Antigravity CLI (`agy`)** | Loads [`plugin.json`](plugin.json) (the seven skills), [`AGENTS.md`](AGENTS.md), and auto-wires `chrome-devtools-mcp` in `~/.gemini/config/mcp_config.json` alongside `chrome-devtools-plugin`. |
 | **Gemini CLI** | Loads [`gemini-extension.json`](gemini-extension.json) (`contextFileName: "AGENTS.md"`), discovers `skills/`, and registers `chrome-devtools` in `~/.gemini/settings.json`. |
-| **Grok CLI (`grok`)** | Loads [`.grok-plugin/marketplace.json`](.grok-plugin/marketplace.json) (the six skills) and runs zero-dependency Headless Chrome desktop/mobile CDP, `PPTX`/`DOCX`/`PDF` brand audits, and `vm.Script` verification via `node hooks/glass.js`. |
+| **Grok CLI (`grok`)** | Loads [`.grok-plugin/marketplace.json`](.grok-plugin/marketplace.json) (the seven skills) and runs zero-dependency Headless Chrome desktop/mobile CDP, `PPTX`/`DOCX`/`PDF` brand audits, and `vm.Script` verification via `node hooks/glass.js`. |
 | **Pi (`pi`) & Oh My Pi (`omp`)** | Loads [`pi-extension/index.js`](pi-extension/index.js) via `"pi"` in [`package.json`](package.json) for a live TUI status strip (`● 🎨 hipster: FULL · Samuel · verified-vm-script`), turn-by-turn rule/invariant injection, and `/hipster` & `/sammy` commands. |
-| **OpenCode & Kilo Code** | Loads [`.opencode/plugins/hipster.mjs`](.opencode/plugins/hipster.mjs) to mount the six skills, auto-register `chrome-devtools` in `cfg.mcp`, and inject active Hipster rules and `.hipster.json` context every turn. |
+| **OpenCode & Kilo Code** | Loads [`.opencode/plugins/hipster.mjs`](.opencode/plugins/hipster.mjs) to mount the seven skills, auto-register `chrome-devtools` in `cfg.mcp`, and inject active Hipster rules and `.hipster.json` context every turn. |
 
 ---
 
@@ -299,6 +300,10 @@ node scripts/install-all.js
 node scripts/install-all.js --dry-run
 # also provision a local Chrome binary via @puppeteer/browsers if Chrome is not installed:
 node scripts/install-all.js --install-browser
+# configure standalone SlopTimize (`st`) and RustyGraphify graph-navigation tooling modes (`auto` | `enabled` | `disabled`):
+node scripts/install-all.js --sloptimize=auto --graph-nav=auto
+# opt out cleanly from SlopTimize or graph navigation (also respects CREW_SLOPTIMIZE_MODE / CREW_GRAPH_NAVIGATION_MODE / ST_DISABLED=1):
+node scripts/install-all.js --no-sloptimize --no-graph-nav
 ```
 
 **Claude Code:**

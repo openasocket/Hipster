@@ -31,6 +31,11 @@ const {
   ingestBrandSource,
   formatBrandSummary,
 } = require('../hooks/brand.js');
+const {
+  verifyDiagramFile,
+  extractLegacyDiagramFile,
+  formatDiagramTypesSummary,
+} = require('../hooks/diagram.js');
 
 export function parseHipsterCommand(rawInput, currentLevel = DEFAULT_LEVEL) {
   const trimmed = String(rawInput || '').trim();
@@ -43,6 +48,16 @@ export function parseHipsterCommand(rawInput, currentLevel = DEFAULT_LEVEL) {
   const verb = parts[0].toLowerCase();
   if (verb === 'status') return { type: 'status' };
   if (verb === 'verify') return { type: 'verify', value: trimmed.slice(6).trim() };
+  if (verb === 'diagram') {
+    const rest = trimmed.slice(7).trim();
+    if (!rest) return { type: 'diagram', op: 'types', value: '' };
+    const sub = parts[1].toLowerCase();
+    const arg = rest.slice(parts[1].length).trim();
+    if (sub === 'types' || sub === 'list') return { type: 'diagram', op: 'types', value: '' };
+    if (sub === 'verify' && arg) return { type: 'diagram', op: 'verify', value: arg };
+    if (sub === 'import' && arg) return { type: 'diagram', op: 'import', value: arg };
+    return { type: 'diagram', op: 'types', value: rest };
+  }
   if (verb === 'flow') return { type: 'flow', value: trimmed.slice(4).trim() };
   if (verb === 'brand') {
     if (parts.length === 1) return { type: 'brand', op: 'show', value: '' };
@@ -111,7 +126,7 @@ export default function registerHipsterPi(host) {
     description: 'Configure Hipster level (lite|full|paranoid|off), persona (samuel|samantha), taste memory, live-glass verify, or git sharing',
     getArgumentCompletions: (prefix) => {
       const p = String(prefix || '').trimStart();
-      return [...LEVELS, 'ultra', 'off', 'status', 'verify', 'brand', 'brand ingest ', 'brand use ', 'brand mode strict', 'brand mode flexible', 'brand mode off', 'brand unbind', 'taste', 'taste like ', 'taste avoid ', 'taste ref ', 'taste record ', 'persona samuel', 'persona samantha', 'share on', 'share off', 'flow ']
+      return [...LEVELS, 'ultra', 'off', 'status', 'verify', 'diagram', 'diagram types', 'diagram verify ', 'diagram import ', 'brand', 'brand ingest ', 'brand use ', 'brand mode strict', 'brand mode flexible', 'brand mode off', 'brand unbind', 'taste', 'taste like ', 'taste avoid ', 'taste ref ', 'taste record ', 'persona samuel', 'persona samantha', 'share on', 'share off', 'flow ']
         .filter((opt) => opt.startsWith(p))
         .map((value) => ({ value, label: value }));
     },
@@ -153,6 +168,39 @@ export default function registerHipsterPi(host) {
             : `Live-Glass Verify FAILED: ${res.errors.length} broken inline <script>(s).`,
           res.valid ? 'info' : 'warning'
         );
+        return;
+      }
+      if (cmd.type === 'diagram') {
+        if (cmd.op === 'verify') {
+          const res = verifyDiagramFile(cmd.value, process.cwd());
+          writeProjectConfig(process.cwd(), {
+            glassStatus: res.valid ? 'verified-diagram' : 'failed',
+            addProof: {
+              flow: `Diagram verify (${cmd.value})`,
+              surface: res.surface,
+              status: res.valid ? 'passed' : 'failed',
+            },
+          });
+          renderStatusStrip(ctx);
+          ctx?.ui?.notify?.(
+            res.valid
+              ? `Diagram Verify PASSED: ${res.file} (${res.stats.nodes} nodes, ${res.stats.connectors} edges).`
+              : `Diagram Verify FAILED: ${res.errors.map((e) => `${e.code}@${e.line}`).join(', ')}`,
+            res.valid ? 'info' : 'warning'
+          );
+          return;
+        }
+        if (cmd.op === 'import') {
+          const ext = extractLegacyDiagramFile(cmd.value, process.cwd());
+          ctx?.ui?.notify?.(
+            ext.valid
+              ? `Imported ${ext.format}: ${ext.nodes.length} nodes, ${ext.edges.length} edges (suggested: ${ext.suggestedType}).`
+              : `Diagram import failed: ${ext.error}`,
+            ext.valid ? 'info' : 'warning'
+          );
+          return;
+        }
+        ctx?.ui?.notify?.(formatDiagramTypesSummary(process.cwd()), 'info');
         return;
       }
       if (cmd.type === 'flow') {
@@ -229,7 +277,7 @@ export default function registerHipsterPi(host) {
   host.registerCommand('hipster', commandSpec);
   host.registerCommand('sammy', commandSpec);
 
-  for (const skillCmd of ['hipster-ux', 'hipster-dx', 'hipster-verify', 'hipster-gain', 'hipster-memory']) {
+  for (const skillCmd of ['hipster-ux', 'hipster-dx', 'hipster-diagram', 'hipster-verify', 'hipster-gain', 'hipster-memory']) {
     host.registerCommand(skillCmd, {
       description: `Run /skill:${skillCmd}`,
       handler: (args, ctx) => {
