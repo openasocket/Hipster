@@ -27,6 +27,12 @@ const {
   writePersistedToolingConfig,
   hipsterConfigPath,
 } = require('../hooks/tooling');
+const {
+  normalizeAntigravityMode,
+  resolveAntigravityMode,
+  applyAntigravityPluginMode,
+  syncAntigravityGlobalRule,
+} = require('./antigravity-mode');
 
 const ROOT = path.resolve(__dirname, '..');
 const REPO_SLUG = 'openasocket/Hipster';
@@ -457,22 +463,55 @@ function syncGrok(binPath, home, version, commitSha, opts) {
   return { harness: 'Grok CLI', detected: true, binary: binPath || grokRoot, action: actions.join(' · ') || `updated to v${version}` };
 }
 
+function assertNoAntigravitySymlink(targetPath, label) {
+  try {
+    if (fs.lstatSync(targetPath).isSymbolicLink()) {
+      throw new Error(`Refused symlink ${label}: ${targetPath}`);
+    }
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') throw err;
+  }
+}
+
 function syncAntigravity(binPath, home, version, opts) {
   const agyPluginsRoot = path.join(home, '.gemini', 'config', 'plugins');
   const agyPluginDir = path.join(agyPluginsRoot, 'hipster');
   const hasDir = fs.existsSync(agyPluginsRoot);
+  const antigravityMode = resolveAntigravityMode({ antigravityMode: opts && opts.antigravityMode }, opts && opts.env);
   if (!binPath && !hasDir) return { harness: 'Antigravity CLI', detected: false, action: 'skipped (not installed)' };
   if (opts.dryRun) {
-    return { harness: 'Antigravity CLI', detected: true, binary: binPath || agyPluginDir, action: `would update to v${version} + verify chrome-devtools-plugin` };
+    return {
+      harness: 'Antigravity CLI',
+      detected: true,
+      binary: binPath || agyPluginDir,
+      action: `would update to v${version} (mode=${antigravityMode}) + verify chrome-devtools-plugin`,
+    };
   }
 
   const actions = [];
   if (binPath) {
     runCliSafe(binPath, ['plugin', 'install', REPO_URL], opts.env);
   }
+  assertNoAntigravitySymlink(agyPluginDir, 'pluginDir');
+  assertNoAntigravitySymlink(path.join(agyPluginDir, 'agents'), 'agents');
+  assertNoAntigravitySymlink(path.join(agyPluginDir, 'agents.disabled'), 'agents.disabled');
+
+  let pluginSynced = false;
   if (hasDir || fs.existsSync(agyPluginDir)) {
     copyTreeFiltered(ROOT, agyPluginDir);
     actions.push(`synced ~/.gemini/config/plugins/hipster -> v${version}`);
+    pluginSynced = true;
+  }
+  if (pluginSynced || fs.existsSync(agyPluginDir)) {
+    const modeRes = applyAntigravityPluginMode(agyPluginDir, antigravityMode);
+    const ruleRes = syncAntigravityGlobalRule(home, antigravityMode);
+    actions.push(`mode=${antigravityMode}`);
+    if (modeRes.changed) {
+      actions.push(antigravityMode === 'skills' ? 'agents -> agents.disabled' : 'agents.disabled -> agents');
+    }
+    if (ruleRes.changed) {
+      actions.push(antigravityMode === 'skills' ? 'updated GEMINI.md 1x rule' : 'removed GEMINI.md 1x rule');
+    }
   }
   if (opts.hasNpx && fs.existsSync(path.join(home, '.gemini', 'config'))) {
     const mcpCfgPath = path.join(home, '.gemini', 'config', 'mcp_config.json');
@@ -557,6 +596,7 @@ function parseCliArgs(argv = []) {
     help: false,
     sloptimizeMode: undefined,
     graphNavigationMode: undefined,
+    antigravityMode: undefined,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -582,6 +622,15 @@ function parseCliArgs(argv = []) {
         throw new Error('Invalid --graph-nav: expected auto, enabled, or disabled');
       }
       opts.graphNavigationMode = normalizeToolingMode(val, '--graph-nav');
+    } else if (arg === '--antigravity-skills') {
+      opts.antigravityMode = 'skills';
+    } else if (arg === '--antigravity-agents') {
+      opts.antigravityMode = 'agents';
+    } else if (arg === '--antigravity-mode') {
+      throw new Error('Invalid --antigravity-mode: expected skills or agents');
+    } else if (arg.startsWith('--antigravity-mode=')) {
+      const val = arg.slice('--antigravity-mode='.length);
+      opts.antigravityMode = normalizeAntigravityMode(val, '--antigravity-mode', { requireValue: true });
     } else {
       throw new Error(`Unknown option: ${String(arg).slice(0, 80)}`);
     }
@@ -602,6 +651,9 @@ function formatUsage() {
     '  --no-sloptimize                        Disable SlopTimize (st) token-savings prefixing',
     '  --graph-nav[=auto|enabled|disabled]    Configure RustyGraphify graph-navigation mode (default: auto)',
     '  --no-graph-nav                         Disable RustyGraphify graph navigation',
+    '  --antigravity-mode=<skills|agents>     Configure Antigravity 1x skills vs 4x custom-agents mode (default: skills)',
+    '  --antigravity-skills                   Use Antigravity 1x skills mode (alias for --antigravity-mode=skills)',
+    '  --antigravity-agents                   Use Antigravity 4x custom-agents mode (alias for --antigravity-mode=agents)',
     '  -h, --help                             Show this help message',
   ].join('\n');
 }
@@ -784,6 +836,7 @@ function syncAllHarnesses(options = {}) {
   const env = options.env || process.env;
   const dryRun = Boolean(options.dryRun);
   const installBrowser = Boolean(options.installBrowser);
+  const antigravityMode = resolveAntigravityMode(options, env);
   const home = getHomeDir(env);
   const version = readCurrentVersion();
   const commitSha = getLatestCommitSha();
@@ -802,7 +855,7 @@ function syncAllHarnesses(options = {}) {
     npx: findBinaryOnPath('npx', env),
   };
 
-  const opts = { env, dryRun, hasNpx: Boolean(bins.npx) };
+  const opts = { env, dryRun, hasNpx: Boolean(bins.npx), antigravityMode };
   const results = [
     syncClaudeCode(bins.claude, home, version, commitSha, opts),
     syncCodex(bins.codex, home, version, opts),
@@ -827,6 +880,7 @@ function syncAllHarnesses(options = {}) {
     version,
     platform: `${process.platform} (${os.arch()})`,
     dryRun,
+    antigravityMode,
     results,
     registry,
     tooling: envProvision.tooling,
@@ -855,6 +909,10 @@ function formatSyncReport(report) {
   if (report.toolingIntegration) {
     const t = report.toolingIntegration;
     lines.push(`  ✓ Tooling Policy    : sloptimize=${t.sloptimize} · graph-nav=${t.graphNavigation}${report.dryRun ? ' (dry-run)' : ''}`);
+  }
+  if (report.antigravityMode) {
+    const modeLabel = report.antigravityMode === 'skills' ? 'skills (1x)' : 'agents (4x)';
+    lines.push(`  ✓ Antigravity Mode  : ${modeLabel}${report.dryRun ? ' (dry-run)' : ''}`);
   }
 
   if (Array.isArray(report.capabilities) && report.capabilities.length > 0) {
@@ -889,6 +947,7 @@ if (require.main === module) {
     installBrowser: opts.installBrowser,
     sloptimizeMode: opts.sloptimizeMode,
     graphNavigationMode: opts.graphNavigationMode,
+    antigravityMode: opts.antigravityMode,
   });
   if (opts.json) {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
@@ -911,4 +970,8 @@ module.exports = {
   formatUsage,
   normalizeToolingMode,
   resolveInstallerToolingOptions,
+  normalizeAntigravityMode,
+  resolveAntigravityMode,
+  applyAntigravityPluginMode,
+  syncAntigravityGlobalRule,
 };
