@@ -11,6 +11,7 @@ description: >
   rough websites, applications, Word/PDF documents, and CLIs into obvious,
   5-second visual masterpieces verified on the real surface before shipping.
 disallowedTools: Agent, Task, TeamCreate
+maxTurns: 30
 ---
 
 # Hipster Subagent (`Slick Sammy` — Samuel / Samantha)

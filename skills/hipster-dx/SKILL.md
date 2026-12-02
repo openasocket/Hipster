@@ -1,10 +1,6 @@
 ---
 name: hipster-dx
-description: >
-  Audit or polish Developer Experience (DX), 1-command onboarding, zero-config
-  CLI ergonomics, actionable human error messages, and README/documentation
-  truth. Use for /hipster-dx, "dx review", "clean up CLI errors", "improve
-  onboarding", or "check docs parity".
+description: "Audit and polish developer experience (DX), 1-command onboarding, zero-config CLI ergonomics, human error copy, and docs parity."
 argument-hint: "[--ci]"
 disable-model-invocation: true
 ---

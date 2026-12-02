@@ -1,7 +1,7 @@
 {
   "name": "hipster",
   "displayName": "Hipster",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
   "author": {
     "name": "hipster contributors"

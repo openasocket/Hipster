@@ -1,16 +1,6 @@
 ---
 name: hipster
-description: >
-  Five-second human comprehension, zero-configuration DX ergonomics, finished
-  interaction states, slop-deck-to-masterpiece presentations (PPTX/DOCX/PDF),
-  and live-glass browser/terminal verification before any feature or work
-  deliverable ships. Use on any UI, website, app, PowerPoint deck, executive
-  presentation, Word/PDF brief, brand system, CLI, docs, or E2E verification
-  task, or when the user says "hipster", "sammy", "slop deck", "fix my deck",
-  "fix my slides", "presentation", "powerpoint", "pptx", "pdf", "polish this",
-  "make it obvious", "fix the UX", "remove AI slop", "apply brand", "clean up
-  the CLI", or "verify on the glass". Levels: lite, full (default), paranoid,
-  off. Personas: samuel, samantha.
+description: "UX/DX, slop-deck-to-masterpiece PPTX/DOCX/PDF, brand systems, and live-glass verification. Levels: lite, full, paranoid, off."
 argument-hint: "[lite|full|paranoid|off|persona samuel|samantha|brand|taste|diagram|memory|verify]"
 disable-model-invocation: true
 ---

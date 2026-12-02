@@ -1,14 +1,6 @@
 ---
 name: hipster-diagram
-description: >
-  Design and verify editorial-grade standalone HTML+SVG diagrams with strict
-  5-layer paint order, calibrated text-fit width budgets, deterministic SVG
-  geometry checks (label-mask overlap, border-riding connectors, port clearance,
-  viewBox containment), complexity ceilings, active Brand Kit/Taste token
-  binding, and lossless Mermaid/Draw.io/Excalidraw/PlantUML import. Use for
-  /hipster-diagram, /hipster diagram, architecture diagrams, sequence diagrams,
-  data-flow diagrams, state machines, ER schemas, swimlanes, or redrawing
-  Mermaid/draw.io diagrams.
+description: "Craft and verify editorial HTML+SVG diagrams with 5-layer geometry, brand tokens, and Mermaid/Draw.io/Excalidraw/PlantUML import."
 argument-hint: "[type|verify <file>|import <file>|types] [prompt]"
 disable-model-invocation: true
 ---
