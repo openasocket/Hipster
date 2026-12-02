@@ -1,13 +1,6 @@
 ---
 name: hipster-verify
-description: >
-  Live-glass E2E browser, mobile viewport/simulator, desktop CDP, corporate
-  deliverable (PPTX/DOCX/PDF/HTML brand + overflow), inline <script> vm.Script
-  compilation, and CLI execution verifier. Refuses mocked unit tests or
-  summarized glass claims—binds live servers to worktree CREW_PORT_BASE (never
-  hardcoded ports), pastes raw verbatim CLI/DOM/script output + exit codes,
-  prefers cross-model-family verification, caps UX review↔fix loops at 3 rounds
-  (INV-LLM-07), updates .hipster.json liveProofs, and emits [HIPSTER-VERIFIED].
+description: "Live-glass E2E verifier for browser/mobile DOM, desktop CDP, PPTX/DOCX/PDF brand/overflow, inline vm.Script, and CLI verbatim proof."
 argument-hint: "[target-file-or-url] [--dom|--mobile|--desktop|--brand]"
 disable-model-invocation: true
 ---

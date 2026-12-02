@@ -23,17 +23,23 @@ test('hook file split and 8-harness adapter manifests', () => {
   assert.strictEqual(fs.existsSync(p('hooks/hooks.json')), false);
   assert.strictEqual(fs.existsSync(p('hooks/claude-hooks.json')), true);
 
+  const pkg = readJson('package.json');
   const claudePlugin = readJson('.claude-plugin/plugin.json');
   const codexPlugin = readJson('.codex-plugin/plugin.json');
+  const rootPlugin = readJson('plugin.json');
   assert.ok(Array.isArray(claudePlugin.hooks) && claudePlugin.hooks.some((h) => h.includes('hooks/claude-hooks.json')));
-  assert.ok(typeof codexPlugin.hooks === 'string' && codexPlugin.hooks.includes('hooks/claude-hooks.json'));
+  assert.strictEqual('hooks' in codexPlugin, false, '.codex-plugin/plugin.json must not declare dead hooks');
+  assert.strictEqual(fs.existsSync(p('skills/plugin.json')), false, 'stray skills/plugin.json must be absent');
+  assert.strictEqual(rootPlugin.version, pkg.version);
+  assert.strictEqual(rootPlugin.skills, './skills');
+  assert.strictEqual(rootPlugin.agents, './agents');
 
-  for (const manifest of ['plugin.json', 'skills/plugin.json', '.github/plugin/plugin.json']) {
+  for (const manifest of ['plugin.json', '.github/plugin/plugin.json']) {
     assert.strictEqual('hooks' in readJson(manifest), false, `${manifest} must not have a hooks key`);
   }
 
   const grokMarketplace = readJson('.grok-plugin/marketplace.json');
-  assert.strictEqual(grokMarketplace.plugins[0].source, './skills');
+  assert.strictEqual(grokMarketplace.plugins[0].source, './');
 
   const geminiExt = readJson('gemini-extension.json');
   assert.strictEqual(geminiExt.contextFileName, 'AGENTS.md');
@@ -65,14 +71,20 @@ test('repository layout matches SPEC.md target structure', () => {
     'pi-extension/package.json',
     'agents/hipster.md',
     'agents/hipster-verifier.md',
-    'skills/plugin.json',
     'skills/hipster/SKILL.md',
+    'skills/hipster/agents/openai.yaml',
     'skills/hipster-ux/SKILL.md',
+    'skills/hipster-ux/agents/openai.yaml',
     'skills/hipster-dx/SKILL.md',
+    'skills/hipster-dx/agents/openai.yaml',
     'skills/hipster-diagram/SKILL.md',
+    'skills/hipster-diagram/agents/openai.yaml',
     'skills/hipster-verify/SKILL.md',
+    'skills/hipster-verify/agents/openai.yaml',
     'skills/hipster-gain/SKILL.md',
+    'skills/hipster-gain/agents/openai.yaml',
     'skills/hipster-memory/SKILL.md',
+    'skills/hipster-memory/agents/openai.yaml',
     'hooks/claude-hooks.json',
     'hooks/ensemble.js',
     'hooks/lib.js',
@@ -217,7 +229,6 @@ test('shared description pitch across manifests, README, and zero local paths', 
   assert.strictEqual(readJson('.codex-plugin/plugin.json').description, PITCH);
   assert.strictEqual(readJson('.github/plugin/plugin.json').description, PITCH);
   assert.strictEqual(readJson('plugin.json').description, PITCH);
-  assert.strictEqual(readJson('skills/plugin.json').description, PITCH);
   assert.strictEqual(readJson('gemini-extension.json').description, PITCH);
   assert.strictEqual(readJson('.grok-plugin/marketplace.json').plugins[0].description, PITCH);
 

@@ -1,16 +1,6 @@
 ---
 name: hipster-ux
-description: >
-  Audit or craft websites, applications, PowerPoint decks (PPTX), and Word/PDF
-  documents—turning raw AI or corporate slop decks into boardroom-ready visual
-  masterpieces. Enforces 5-second visual hierarchy, invariant HID/UX psychology,
-  local corporate brand systems (strict/flexible/off), flexible reference-driven
-  art direction (zero preset themes), user taste memory with anti-rut rotation,
-  AI-slop elimination, all 5 interaction states, inline expansion drawers, and
-  WCAG contrast/keyboard accessibility (a11y). Use for /hipster-ux, "slop deck",
-  "fix my deck", "fix my slides", "presentation", "powerpoint", "pdf report",
-  "ux review", "design this site", "design this deck", "apply brand", "a11y
-  audit", "remove AI slop", "fix the layout", or "check UI states".
+description: "Audit or craft web UI, apps, PPTX decks, and DOCX/PDF docs for 5s hierarchy, HID/WCAG a11y, brand systems, 5 states, and zero AI slop."
 argument-hint: "[--ci]"
 disable-model-invocation: true
 ---

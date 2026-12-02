@@ -1,14 +1,6 @@
 ---
 name: hipster-memory
-description: >
-  Unified $CREW_CONFIG_DIR (~/.config/crew) 3-Tier Memory Inspector for Hipster
-  (Slick Sammy — Samuel / Samantha): inspect, pin, edit, forget, and reset
-  bounded memory buckets (preferences.jsonl, insights.jsonl,
-  learned-skills/<slug>.md, dead-ends.jsonl), Tier-2 team memory, and Tier-3
-  grpo-signals.jsonl while auditing Hard Compliance Compartment Wall isolation
-  (enclaves/<enclave-id>/) and Anti-Memory-Poisoning Gate integrity. Use for
-  /hipster-memory, /hipster memory, "inspect hipster memory", "pin preference",
-  "forget memory", or "reset memory".
+description: "Inspect, pin, edit, forget, and reset Hipster 3-tier memory in $CREW_CONFIG_DIR while auditing enclave isolation and write authority."
 argument-hint: "[inspect [bucket]|pin <id>|unpin <id>|edit <id> <text>|forget <id>|reset [bucket]]"
 disable-model-invocation: true
 ---

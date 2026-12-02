@@ -1,13 +1,7 @@
 ---
 name: hipster-gain
-description: >
-  Local UX/DX, active brand kit, user taste profile & live-glass telemetry
-  report for Hipster (Slick Sammy): active persona, workspace brand binding
-  (strict/flexible/off), design invariants, stylistic inclinations & anti-rut
-  status, friction items removed, live-glass E2E proofs, PreToolUse
-  broken-script/brand-drift/censorship guard blocks, and .ai-audit/ VIBES
-  metrics. Use for /hipster-gain, "hipster stats", or "what has sammy
-  verified".
+description: "Show local Hipster UX/DX scoreboard: active persona, brand kit, taste anti-rut status, friction removed, live proofs, and guard stats."
+argument-hint: "[--json]"
 disable-model-invocation: true
 ---
 

@@ -9,7 +9,11 @@ description: >
   vm.Script, binds live-DOM checks to worktree CREW_PORT_BASE, pastes raw
   verbatim output + exit codes, and caps review↔fix loops at 3 rounds
   (INV-LLM-07). Changes no product source files.
-disallowedTools: Agent, Task, TeamCreate
+disallowedTools: Agent, Task, TeamCreate, Write, Edit, MultiEdit, NotebookEdit
+permissionMode: plan
+maxTurns: 20
+model: sonnet
+effort: low
 ---
 
 # Hipster Verifier Subagent (`Slick Sammy` — Samuel / Samantha)
