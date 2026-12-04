@@ -15,6 +15,12 @@ const {
   detectCrewEnsemble,
   formatEnsembleRules,
 } = require('./ensemble');
+const {
+  assertNoAncestorSymlinks,
+  readRegularFileBounded,
+  writeAtomicNoFollow,
+  isPlainObject,
+} = require('../lib/fs-safe');
 
 const LEVELS = ['lite', 'full', 'paranoid'];
 const DEFAULT_LEVEL = 'full';
@@ -25,8 +31,7 @@ const MAX_GUARD_INPUT_BYTES = 512 * 1024;
 const MAX_DECODE_DEPTH = 3;
 const MAX_BASE64_CANDIDATES = 128;
 const MAX_BASE64_DECODED_BYTES = 4096;
-
-let atomicFileNonce = 0;
+const MAX_HOOK_CONFIG_BYTES = 256 * 1024;
 
 // Patterns that must always be censored from .hipster.json, taste profiles, memory, and .rainmaker-inbox.jsonl.
 const SENSITIVE_TEXT = /(?:-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|(?:\b(?:https?|wss?|ftps?|sftp|ssh|file|ldaps?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?|amqps?|grpc|smb|nfs):\/\/\S+)|\[(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F:.]{0,15}\]|(?<![A-Za-z0-9_])(?:[0-9a-fA-F]{1,4}:){1,7}:[0-9a-fA-F:.]{0,24}|(?<![A-Za-z0-9_])::(?:[0-9a-fA-F]{1,4}:){0,6}(?:[0-9a-fA-F]{1,4}(?:\.\d{1,3}){0,3}|[0-9a-fA-F]{1,4}:?|1)\b|\b(?:fe80|2001:0?db8|fc00|fd[0-9a-fA-F]{2}):[0-9a-fA-F:.]*|\b(?:[0-9a-fA-F]{1,4}:){4,7}[0-9a-fA-F]{1,4}\b|\\\\(?:\\\\)?[A-Za-z0-9_.-]+(?:\\+[A-Za-z0-9_.$+-]+)+|\\\\[.?]\\[^\s"'<>]+|\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[\w.+-]+@[\w-]+\.[\w.-]+\b|\b[\w-]+(?:\.[\w-]+)*\.(?:internal|corp|local|lan|amazonaws\.com|rds\.amazonaws\.com|svc\.cluster\.local)\b|(?<![A-Za-z0-9_.-])\/{1,}(?:Users|home|private|var\/folders|root|Volumes|etc|tmp)\/[^\s"'<>]+|(?<![A-Za-z0-9_.-])~(?:[A-Za-z0-9._-]+)?\/[^\s"'<>]+|(?<![A-Za-z0-9_])[A-Za-z]:(?:\\|\/)[^\s"'<>]+|\b(?:AKIA|ASIA|ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|APKA|AROA|ASCA)[A-Z0-9]{16}\b|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{20,}|sk-ant-(?:api\d{2}-)?[A-Za-z0-9_-]{16,}|sk-(?:(?:proj|svcacct|admin)-)?[A-Za-z0-9_-]{20,}|xox[abpors]-[A-Za-z0-9-]{10,}|xapp-\d-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}|ya29\.[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b)/gi;
@@ -473,11 +478,9 @@ function sanitizeStringList(list, maxItems = 16, maxLen = 180) {
 }
 
 function atomicWriteFile(filePath, content, mode = 0o600) {
+  assertNoAncestorSymlinks(filePath, 'file');
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  const suffix = `${process.pid}.${Date.now().toString(36)}.${++atomicFileNonce}.${Math.random().toString(36).slice(2, 8)}`;
-  const tmp = `${filePath}.${suffix}.tmp`;
-  fs.writeFileSync(tmp, content, { mode });
-  fs.renameSync(tmp, filePath);
+  writeAtomicNoFollow(filePath, content, path.basename(filePath), mode);
 }
 
 function atomicWriteJson(filePath, obj, mode = 0o600) {
@@ -525,8 +528,9 @@ function defaultLevel(env = process.env) {
   const fromEnv = normalizeLevel(safeEnv.HIPSTER_LEVEL);
   if (fromEnv) return fromEnv;
   try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(configBase(safeEnv), 'hipster', 'config.json'), 'utf8'));
-    return normalizeLevel(cfg.defaultLevel) || DEFAULT_LEVEL;
+    const raw = readRegularFileBounded(path.join(configBase(safeEnv), 'hipster', 'config.json'), MAX_HOOK_CONFIG_BYTES, 'config.json');
+    const cfg = JSON.parse(raw);
+    return (isPlainObject(cfg) && normalizeLevel(cfg.defaultLevel)) || DEFAULT_LEVEL;
   } catch {
     return DEFAULT_LEVEL;
   }
@@ -537,8 +541,9 @@ function defaultPersona(env = process.env) {
   const fromEnv = normalizePersona(safeEnv.HIPSTER_PERSONA);
   if (fromEnv) return fromEnv;
   try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(configBase(safeEnv), 'hipster', 'config.json'), 'utf8'));
-    return normalizePersona(cfg.defaultPersona) || DEFAULT_PERSONA;
+    const raw = readRegularFileBounded(path.join(configBase(safeEnv), 'hipster', 'config.json'), MAX_HOOK_CONFIG_BYTES, 'config.json');
+    const cfg = JSON.parse(raw);
+    return (isPlainObject(cfg) && normalizePersona(cfg.defaultPersona)) || DEFAULT_PERSONA;
   } catch {
     return DEFAULT_PERSONA;
   }
@@ -562,7 +567,7 @@ function readLevel(sessionId, env = process.env) {
   const file = statePath(sessionId, env);
   if (file) {
     try {
-      const v = normalizeLevel(fs.readFileSync(file, 'utf8'));
+      const v = normalizeLevel(readRegularFileBounded(file, 4096, 'state level'));
       if (v) return v;
     } catch { /* no state yet */ }
   }
@@ -590,13 +595,19 @@ function recordGuardBlock(sessionId, kind, cwd = process.cwd(), env = process.en
     const file = guardStatsPath(env);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     let data = { total: 0, sessions: {}, projects: {} };
-    try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* fresh */ }
+    try {
+      const parsed = JSON.parse(readRegularFileBounded(file, MAX_HOOK_CONFIG_BYTES, 'guard-stats.json'));
+      if (isPlainObject(parsed)) data = parsed;
+    } catch { /* fresh */ }
     data.total = (Number(data.total) || 0) + 1;
     const sid = String(sessionId || 'default');
     const proj = path.basename(path.resolve(cwd || process.cwd())) || 'default';
+    data.sessions = isPlainObject(data.sessions) ? data.sessions : {};
+    data.projects = isPlainObject(data.projects) ? data.projects : {};
     data.sessions[sid] = (Number(data.sessions[sid]) || 0) + 1;
-    if (!data.projects[proj]) data.projects[proj] = { blocks: 0, byKind: {} };
+    if (!isPlainObject(data.projects[proj])) data.projects[proj] = { blocks: 0, byKind: {} };
     data.projects[proj].blocks = (Number(data.projects[proj].blocks) || 0) + 1;
+    data.projects[proj].byKind = isPlainObject(data.projects[proj].byKind) ? data.projects[proj].byKind : {};
     data.projects[proj].byKind[kind] = (Number(data.projects[proj].byKind[kind]) || 0) + 1;
     atomicWriteFile(file, JSON.stringify(data), 0o600);
   } catch { /* best-effort */ }
@@ -604,10 +615,10 @@ function recordGuardBlock(sessionId, kind, cwd = process.cwd(), env = process.en
 
 function readGuardStats(env = process.env) {
   try {
-    return JSON.parse(fs.readFileSync(guardStatsPath(env), 'utf8'));
-  } catch {
-    return { total: 0, sessions: {}, projects: {} };
-  }
+    const parsed = JSON.parse(readRegularFileBounded(guardStatsPath(env), MAX_HOOK_CONFIG_BYTES, 'guard-stats.json'));
+    if (isPlainObject(parsed)) return parsed;
+  } catch { /* fallback */ }
+  return { total: 0, sessions: {}, projects: {} };
 }
 
 function estimateTokens(text) {
@@ -682,7 +693,7 @@ const SKILL = path.join(__dirname, '..', 'skills', 'hipster', 'SKILL.md');
 function rules(level, persona = DEFAULT_PERSONA) {
   let body;
   try {
-    body = fs.readFileSync(SKILL, 'utf8').replace(/^---[\s\S]*?---\s*/, '');
+    body = readRegularFileBounded(SKILL, MAX_HOOK_CONFIG_BYTES, 'SKILL.md').replace(/^---[\s\S]*?---\s*/, '');
   } catch {
     body = 'Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.';
   }

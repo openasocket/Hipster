@@ -48,8 +48,9 @@ Audit or craft any website, landing page, application screen, PowerPoint deck (`
 6. **Zero Dead-End Truncations, HID Motor Ergonomics & Accessibility (`a11y`).**
    - Every table cell, prompt summary, path, or log line that slices text must provide hover preview and/or 1-click inline drawer expansion (`▸`/`▾`).
    - Pair icon-only controls with visible labels/`aria-label`/tooltips (recognition over recall), honor `Escape`/undo with focus restoration, enforce Fitts's `>= 44×44px` hit targets, semantic landmarks (`<header>`, `<main>`, `<nav>`, single clear `<h1>`), `:focus-visible` rings, `prefers-reduced-motion`, and WCAG AA/AAA contrast ratios.
+   - **Native-Desktop Interactive/Hover Overlay Opacity:** Every interactive or hover overlay—tooltips, popovers, dropdowns, context menus, and flyouts—across native desktop toolkits (Iced, Tauri, egui, SwiftUI, AppKit, Electron, Qt, etc.) MUST declare an explicit opaque or contrast-verified surface fill plus border/elevation container. Never render bare transparent text over underlying canvases, charts, or UI chrome.
 7. **Variant Search & Bounded Review Discipline (`INV-LLM-07`).**
-   - When a brand drift, truncation blind spot, AI-slop pattern, missing state, or `a11y` defect is found, search sibling slides, pages, views, and template generators for the same pattern and list all variants.
+   - When a brand drift, truncation blind spot, AI-slop pattern, missing state, unstyled/transparent overlay, or `a11y` defect is found, search sibling slides, pages, views, template generators, and every sibling tooltip/popover/dropdown/menu call site for the same pattern and list/fix all variants.
    - Prefer running `hipster-verifier` on a **different model family** than the UI builder when `>= 2` families are configured. Record structured failure context (`Expected · Saw · Fence · Dead Ends[]`) on any rejection, keep verified sibling slices frozen, and hard-cap UX review↔fix loops at **max 3 rounds** before escalating a single `[CREW-PUSHBACK]` card.
 
 ## Output
@@ -60,7 +61,7 @@ Start with:
 - `Brand / Art direction & anti-slop:` active Brand Kit & adherence mode (`strict | flexible | off`) or unbound motif/typography/polarity/anti-rut status, plus AI slop removed.
 - `States covered:` status of `empty`, `loading`, `partial`, `populated`, and `error` (or deck/doc pagination & overflow coverage).
 
-Group findings into **Must fix** (strict brand drift, broken state, overflowing slide/page text, unreadable contrast, keyboard trap, broken image/placeholder slop, dead-end truncation), **Should fix** (generic AI-slop clichés, bullet walls, inconsistent semantic tokens, missing focus ring, jargon copy), and **Nice to have** (micro-interaction or spacing polish).
+Group findings into **Must fix** (strict brand drift, broken state, overflowing slide/page text, unreadable contrast, transparent/unstyled interactive overlays, keyboard trap, broken image/placeholder slop, dead-end truncation), **Should fix** (generic AI-slop clichés, bullet walls, inconsistent semantic tokens, missing focus ring, jargon copy), and **Nice to have** (micro-interaction or spacing polish).
 
 End with:
 - `User flow verified:`

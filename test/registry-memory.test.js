@@ -91,6 +91,12 @@ test('§4.5 (a): crew-persona.json matches exact locked schema, version, and act
   assert.strictEqual(manifest.memoryNamespace, 'memory/agents/hipster');
   assert.strictEqual(manifest.enclaveAware, true);
   assert.strictEqual(manifest.installerScript, 'scripts/install-all.js');
+  assert.deepStrictEqual(manifest.installerTargets, {
+    schemaVersion: 1,
+    flag: '--harness',
+    format: 'csv',
+    harnesses: ['claude', 'codex', 'copilot', 'grok', 'antigravity', 'gemini', 'pi', 'opencode', 'cursor'],
+  });
 });
 
 test('§4.5 (b): scripts/install-all.js registers hipster.json + presence.jsonl atomically and writes nothing on --dry-run', () => {
@@ -129,6 +135,11 @@ test('§4.5 (b): scripts/install-all.js registers hipster.json + presence.jsonl 
   assert.strictEqual(savedDesc.id, 'hipster');
   assert.strictEqual(savedDesc.pipelinePriority, 50);
   assert.strictEqual(savedDesc.storeFile, '.hipster.json');
+  assert.strictEqual(
+    'installerTargets' in savedDesc,
+    false,
+    'drop-in descriptor must strip installerTargets for Rust deny_unknown_fields'
+  );
 
   const rawPresence = fs.readFileSync(reg.presencePath, 'utf8');
   assert.ok(!rawPresence.includes('\r'), 'presence.jsonl must be LF-only');

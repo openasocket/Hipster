@@ -15,7 +15,10 @@ import io
 import os
 import shutil
 import subprocess
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageChops
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,11 +34,20 @@ PERSONA_SOURCES = {
 
 def load_mono_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
     candidates = [
+        # macOS
         "/System/Library/Fonts/SFNSMono.ttf",
         "/System/Library/Fonts/Menlo.ttc",
         "/System/Library/Fonts/Monaco.ttf",
         "/Library/Fonts/Courier New Bold.ttf" if bold else "/Library/Fonts/Courier New.ttf",
         "/System/Library/Fonts/Supplemental/Courier New Bold.ttf" if bold else "/System/Library/Fonts/Supplemental/Courier New.ttf",
+        # Linux
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/truetype/ubuntu/UbuntuMono-B.ttf" if bold else "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf" if bold else "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        # Windows
+        "C:/Windows/Fonts/consolab.ttf" if bold else "C:/Windows/Fonts/consola.ttf",
+        "C:/Windows/Fonts/courbd.ttf" if bold else "C:/Windows/Fonts/cour.ttf",
     ]
     for c in candidates:
         if os.path.exists(c):
@@ -203,15 +215,34 @@ def build_badge_png(sticker_img: Image.Image, theme: str = "gallery") -> Image.I
     return img
 
 
+def escape_xml_text(s: str) -> str:
+    return xml_escape(str(s))
+
+
+def escape_xml_attr(s: str) -> str:
+    return xml_escape(str(s), {'"': "&quot;", "'": "&apos;"})
+
+
+def format_xml_comment(text: str) -> str:
+    body = str(text)
+    if "--" in body or body.endswith("-"):
+        raise ValueError("XML comments must not contain '--' or end with '-'")
+    return f"<!-- {body} -->"
+
+
 def wrap_svg_with_png(png_img: Image.Image, width: int, height: int, title: str, aria: str) -> str:
-    uri = png_to_data_uri(png_img)
-    return (
+    uri = escape_xml_attr(png_to_data_uri(png_img))
+    safe_title = escape_xml_text(title)
+    safe_aria = escape_xml_attr(aria)
+    svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" role="img" aria-label="{aria}">\n'
-        f'  <title>{title}</title>\n'
+        f'viewBox="0 0 {width} {height}" role="img" aria-label="{safe_aria}">\n'
+        f'  <title>{safe_title}</title>\n'
         f'  <image href="{uri}" x="0" y="0" width="{width}" height="{height}"/>\n'
         f'</svg>\n'
     )
+    ET.fromstring(svg)
+    return svg
 
 
 def build_seal_png(sticker_img: Image.Image, theme: str = "gallery") -> Image.Image:
@@ -407,14 +438,20 @@ def export_icon_suite(master_icon: Image.Image, out_dir: Path, root_favicon_path
     }
     for fname, sz in icns_map.items():
         resized[sz].save(iconset_dir / fname)
+    iconutil_bin = "/usr/bin/iconutil" if os.path.exists("/usr/bin/iconutil") else shutil.which("iconutil")
+    if not iconutil_bin:
+        print("Warning: iconutil not found; skipping .icns generation", file=sys.stderr)
+        return
     try:
         subprocess.run(
-            ["/usr/bin/iconutil", "-c", "icns", str(iconset_dir), "-o", str(out_dir / "hipster.icns")],
+            [iconutil_bin, "-c", "icns", str(iconset_dir), "-o", str(out_dir / "hipster.icns")],
             check=True,
             capture_output=True,
+            text=True,
         )
-    except Exception:
-        pass
+    except (subprocess.CalledProcessError, OSError) as exc:
+        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+        print(f"Warning: iconutil failed to generate .icns ({detail}); skipping .icns generation", file=sys.stderr)
 
 
 def main():

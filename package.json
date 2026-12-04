@@ -1,6 +1,6 @@
 {
   "name": "hipster",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
   "license": "AGPL-3.0-only",
@@ -16,5 +16,37 @@
     "test": "node --test test/*.test.js",
     "sync": "node scripts/install-all.js",
     "install:all": "node scripts/install-all.js"
-  }
+  },
+  "files": [
+    "AGENTS.md",
+    "CREW_PROTOCOL.md",
+    "INSTALL.md",
+    "LICENSE",
+    "README.md",
+    "SPEC.md",
+    "crew-persona.json",
+    "favicon.ico",
+    "gemini-extension.json",
+    "plugin.json",
+    ".mcp.json",
+    ".crew/sparks.example.yaml",
+    ".claude-plugin/",
+    ".codex-plugin/",
+    ".cursor-plugin/",
+    ".github/copilot-instructions.md",
+    ".github/plugin/",
+    ".grok-plugin/",
+    ".opencode/",
+    "agents/",
+    "assets/*.svg",
+    "hooks/",
+    "lib/",
+    "pi-extension/",
+    "rules/",
+    "scripts/antigravity-mode.js",
+    "scripts/codex-config.js",
+    "scripts/cursor-sync.js",
+    "scripts/install-all.js",
+    "skills/"
+  ]
 }

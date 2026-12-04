@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "hipster",
   "handle": "Hipster",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "kind": "universal",
   "squad": "build",
   "pipelinePriority": 50,
@@ -36,5 +36,21 @@
   ],
   "memoryNamespace": "memory/agents/hipster",
   "enclaveAware": true,
-  "installerScript": "scripts/install-all.js"
+  "installerScript": "scripts/install-all.js",
+  "installerTargets": {
+    "schemaVersion": 1,
+    "flag": "--harness",
+    "format": "csv",
+    "harnesses": [
+      "claude",
+      "codex",
+      "copilot",
+      "grok",
+      "antigravity",
+      "gemini",
+      "pi",
+      "opencode",
+      "cursor"
+    ]
+  }
 }
