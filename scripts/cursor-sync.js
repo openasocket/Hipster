@@ -68,7 +68,7 @@ function mergeCursorHooksJson(existing, pluginId, pluginDir) {
   const hooks = base.hooks && typeof base.hooks === 'object' && !Array.isArray(base.hooks)
     ? { ...base.hooks }
     : {};
-  const adapterPath = path.join(pluginDir, 'hooks', 'cursor-adapter.js');
+  const adapterPath = path.join(pluginDir, 'hooks', 'cursor-adapter.js').replace(/\\/g, '/');
   const marker = `/${pluginId}/hooks/cursor-adapter.js`;
   const winMarker = `\\${pluginId}\\hooks\\cursor-adapter.js`;
 
