@@ -42,7 +42,9 @@ test('Cursor plugin manifests, .mdc rule, and cursor-hooks.json match package.js
     assert.ok(cursorHooks.hooks[ev][0].command.includes('cursor-adapter.js'));
   }
 
-  assert.ok(mdcRule.startsWith('---\n'), '.mdc rule must have YAML frontmatter');
+  const frontmatterRe = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/;
+  assert.match(mdcRule, frontmatterRe, '.mdc rule must have YAML frontmatter');
+  assert.match(mdcRule.replace(/\r?\n/g, '\r\n'), frontmatterRe, '.mdc frontmatter check must accept CRLF checkouts');
   assert.ok(mdcRule.includes('alwaysApply: false'), '.mdc rule must default to lazy alwaysApply: false');
 });
 
@@ -157,6 +159,8 @@ test('Cursor sync installs plugin/skills/agents/rules, preserves sibling hooks i
   assert.strictEqual(hooksAfter.hooks.sessionStart.length, 2);
   assert.ok(hooksAfter.hooks.sessionStart.some((h) => h.command.includes('custom-hook.js')));
   assert.ok(hooksAfter.hooks.sessionStart.some((h) => h.command.includes('hipster/hooks/cursor-adapter.js')));
+  const hipsterHook = hooksAfter.hooks.sessionStart.find((h) => h.command.includes('hipster/hooks/cursor-adapter.js'));
+  assert.ok(hipsterHook && !hipsterHook.command.includes('\\'), 'hipster hook command must use POSIX forward slashes');
 
   // Second merge is idempotent (no duplicate entries)
   const mergedAgain = mergeCursorHooksJson(hooksAfter, 'hipster', path.join(cursorDir, 'plugins', 'hipster'));
@@ -171,4 +175,28 @@ test('Cursor sync installs plugin/skills/agents/rules, preserves sibling hooks i
 
   fs.rmSync(tmpHome, { recursive: true, force: true });
   fs.rmSync(tmpCwd, { recursive: true, force: true });
+});
+
+test('mergeCursorHooksJson normalizes Windows paths to forward slashes and deduplicates legacy backslash entries', () => {
+  const winPluginDir = 'C:\\Users\\dev\\.cursor\\plugins\\hipster';
+  const existing = {
+    version: 1,
+    hooks: {
+      sessionStart: [
+        { command: 'node "/other/custom-hook.js"' },
+        { command: `node "${winPluginDir}\\hooks\\cursor-adapter.js" sessionStart`, timeout: 10 },
+      ],
+    },
+  };
+
+  const merged = mergeCursorHooksJson(existing, 'hipster', winPluginDir);
+  assert.strictEqual(merged.hooks.sessionStart.length, 2);
+  assert.ok(merged.hooks.sessionStart.some((h) => h.command === 'node "/other/custom-hook.js"'));
+  const hipsterEntry = merged.hooks.sessionStart.find((h) => h.command.includes('hipster/hooks/cursor-adapter.js'));
+  assert.ok(hipsterEntry, 'expected normalized POSIX-slash hipster hook entry');
+  assert.strictEqual(
+    hipsterEntry.command,
+    'node "C:/Users/dev/.cursor/plugins/hipster/hooks/cursor-adapter.js" sessionStart'
+  );
+  assert.strictEqual(hipsterEntry.command.includes('\\'), false);
 });
