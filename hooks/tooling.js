@@ -7,8 +7,10 @@ const fs = require('fs');
 const path = require('path');
 const { configBase, atomicWriteJson } = require('./lib');
 const { getCrewConfigDir } = require('./ensemble');
+const { resolveWinPathExts, readRegularFileBounded } = require('../lib/fs-safe');
 
 const VALID_TOOLING_MODES = new Set(['auto', 'enabled', 'disabled']);
+const MAX_TOOLING_CONFIG_BYTES = 256 * 1024;
 
 /**
  * Normalizes a tri-state tooling mode value (`auto`, `enabled`, `disabled`),
@@ -52,9 +54,7 @@ function findBinaryStrictOnPath(binaryName, env = process.env) {
   if (dirs.length === 0) return null;
 
   const isWin = process.platform === 'win32';
-  const exts = isWin
-    ? (safeEnv.PATHEXT ? safeEnv.PATHEXT.split(';').filter(Boolean) : ['.exe', '.cmd', '.bat'])
-    : [''];
+  const exts = isWin ? resolveWinPathExts(safeEnv) : [''];
 
   for (const dir of dirs) {
     for (const ext of exts) {
@@ -98,7 +98,7 @@ function readPersistedToolingConfig(env = process.env) {
     graphNavigationPromptPath: null,
   };
   try {
-    const raw = fs.readFileSync(hipsterConfigPath(env), 'utf8');
+    const raw = readRegularFileBounded(hipsterConfigPath(env), MAX_TOOLING_CONFIG_BYTES, 'config.json');
     const parsed = JSON.parse(raw);
     const ti = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed.toolingIntegration : null;
     if (!ti || typeof ti !== 'object' || Array.isArray(ti)) return empty;
@@ -122,7 +122,7 @@ function readCrewRegistryToolingConfig(env = process.env) {
   };
   try {
     const regPath = path.join(getCrewConfigDir(env), 'registry.json');
-    const raw = fs.readFileSync(regPath, 'utf8');
+    const raw = readRegularFileBounded(regPath, MAX_TOOLING_CONFIG_BYTES, 'registry.json');
     const parsed = JSON.parse(raw);
     const execModel = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed.executiveModel : null;
     if (!execModel || typeof execModel !== 'object' || Array.isArray(execModel)) return empty;
@@ -144,7 +144,7 @@ function writePersistedToolingConfig(toolingIntegration, env = process.env) {
   const fp = hipsterConfigPath(env);
   let existing = {};
   try {
-    const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
+    const parsed = JSON.parse(readRegularFileBounded(fp, MAX_TOOLING_CONFIG_BYTES, 'config.json'));
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       existing = parsed;
     }

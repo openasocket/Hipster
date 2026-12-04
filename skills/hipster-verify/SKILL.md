@@ -44,6 +44,7 @@ Verify that user-facing websites, HTML templates, web apps, corporate deliverabl
 5. **Desktop Application Verification (`--verify-desktop` / Loopback CDP / Native OS).**
    - For Electron or Chromium desktop apps, run `node hooks/glass.js --verify-desktop [port]` (defaulting to `CREW_PORT_BASE` when set in a worktree, else `9222`) to probe `http://127.0.0.1:<port>/json/list` on loopback without stealing window focus.
    - For native macOS apps, fall back to `osascript` (`System Events` accessibility tree) and `screencapture`.
+   - **Mandatory Native-Desktop Interactive/Hover Overlay Audit:** Static unhovered GPU/window screenshots mask broken hover states (such as bare transparent tooltip text colliding with underlying charts or UI). Native-desktop verification MUST pair live screenshots with either active hover/overlay triggering (pointer hover or programmatic overlay capture) or a full source-wide Variant Search audit across every tooltip, popover, dropdown, context menu, and flyout styling site confirming explicit opaque or contrast-verified surface containers (zero transparent bare-text overlays).
 6. **Cold-Start CLI Execution Proof & `.hipster.json` Sign-Off.**
    - Execute real CLI entry points (`node scripts/install-all.js --dry-run`, `npm test`, and subcommands) in the isolated worktree, verify exit code `0`, and paste verbatim stdout/stderr + exit code into `[HIPSTER-VERIFIED]`.
    - Record the sanitized proof summary in `.hipster.json` (`glassStatus`, `liveProofs`).

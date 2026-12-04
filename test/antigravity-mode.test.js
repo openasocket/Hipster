@@ -149,6 +149,11 @@ test('syncAllHarnesses Antigravity round-trip (skills -> agents) with temp HOME'
     assert.strictEqual(fs.existsSync(path.join(agyPluginDir, 'agents.disabled', 'hipster-verifier.md')), true);
     assert.strictEqual(fs.existsSync(path.join(agyPluginDir, 'skills', 'hipster', 'SKILL.md')), true);
 
+    const rootManifestSkills = JSON.parse(fs.readFileSync(path.join(agyPluginDir, 'plugin.json'), 'utf8'));
+    const cursorManifestSkills = JSON.parse(fs.readFileSync(path.join(agyPluginDir, '.cursor-plugin', 'plugin.json'), 'utf8'));
+    assert.strictEqual('agents' in rootManifestSkills, false, 'skills mode must remove "agents" from plugin.json');
+    assert.strictEqual('agents' in cursorManifestSkills, false, 'skills mode must remove "agents" from .cursor-plugin/plugin.json');
+
     const mdAfterSkills = fs.readFileSync(geminiMdPath, 'utf8');
     assert.ok(mdAfterSkills.includes('# User Global Rules'));
     assert.ok(mdAfterSkills.includes('Always keep diffs minimal.'));
@@ -168,6 +173,11 @@ test('syncAllHarnesses Antigravity round-trip (skills -> agents) with temp HOME'
     assert.strictEqual(fs.existsSync(path.join(agyPluginDir, 'agents', 'hipster.md')), true);
     assert.strictEqual(fs.existsSync(path.join(agyPluginDir, 'agents', 'hipster-verifier.md')), true);
     assert.strictEqual(fs.existsSync(path.join(agyPluginDir, 'agents.disabled')), false);
+
+    const rootManifestAgents = JSON.parse(fs.readFileSync(path.join(agyPluginDir, 'plugin.json'), 'utf8'));
+    const cursorManifestAgents = JSON.parse(fs.readFileSync(path.join(agyPluginDir, '.cursor-plugin', 'plugin.json'), 'utf8'));
+    assert.strictEqual(rootManifestAgents.agents, './agents', 'agents mode must restore "agents": "./agents" in plugin.json');
+    assert.strictEqual(cursorManifestAgents.agents, './agents', 'agents mode must restore "agents": "./agents" in .cursor-plugin/plugin.json');
 
     const mdAfterAgents = fs.readFileSync(geminiMdPath, 'utf8');
     assert.strictEqual(mdAfterAgents, existingRule);
@@ -248,6 +258,15 @@ test('fail-closed symlink rejection on pluginDir, agents, agents.disabled, .gemi
     fs.mkdirSync(homeGeminiSym, { recursive: true });
     fs.symlinkSync(decoyDir, path.join(homeGeminiSym, '.gemini'));
     assert.throws(() => syncAntigravityGlobalRule(homeGeminiSym, 'skills'), /Refused symlink \.gemini/);
+
+    // 5. Nested symlink inside agents.disabled/sub/evil rejected fail-closed
+    const pluginNestedSym = path.join(tmpRoot, 'plugin-nested-sym');
+    fs.mkdirSync(path.join(pluginNestedSym, 'agents.disabled', 'sub'), { recursive: true });
+    fs.symlinkSync(decoyFile, path.join(pluginNestedSym, 'agents.disabled', 'sub', 'evil.md'));
+    assert.throws(
+      () => applyAntigravityPluginMode(pluginNestedSym, 'agents'),
+      /Refused nested symlink in agents\.disabled/
+    );
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

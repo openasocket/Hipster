@@ -21,8 +21,16 @@ const {
   findSensitiveMatch,
   sanitizeText,
   sanitizeStringList,
+  atomicWriteFile,
   atomicWriteJson,
 } = require('./lib');
+const {
+  resolveWinPathExts,
+  readRegularFileBounded,
+  assertNoAncestorSymlinks,
+  appendNoFollow,
+  isPlainObject,
+} = require('../lib/fs-safe');
 const {
   isValidBrandSlug,
   normalizeBrandSlug,
@@ -370,7 +378,7 @@ function verifyFileOrDirScripts(targetPath, root = process.cwd()) {
   const allErrors = [];
   for (const f of files) {
     let content = '';
-    try { content = fs.readFileSync(f.abs, 'utf8'); } catch { continue; }
+    try { content = readRegularFileBounded(f.abs, 1024 * 1024, f.rel || 'HTML file', root); } catch { continue; }
     const res = verifyHtmlInlineScripts(content, f.rel);
     totalScripts += res.scriptsChecked;
     for (const err of res.errors) {
@@ -411,16 +419,18 @@ function findExecutableOnPath(binaryName, env = process.env) {
         '/usr/sbin',
       ];
   const searchDirs = [...new Set([...rawDirs, ...extraDirs])];
-  const exts = isWin
-    ? (env.PATHEXT ? env.PATHEXT.split(';').filter(Boolean) : ['.exe', '.cmd', '.bat'])
-    : [''];
+  const exts = isWin ? resolveWinPathExts(env) : [''];
 
   for (const dir of searchDirs) {
     for (const ext of exts) {
       const candidate = path.join(dir, isWin ? `${binaryName}${ext}` : binaryName);
       try {
         const st = fs.statSync(candidate);
-        if (st.isFile()) return candidate;
+        if (!st.isFile()) continue;
+        if (!isWin) {
+          fs.accessSync(candidate, fs.constants.X_OK);
+        }
+        return candidate;
       } catch {}
     }
   }
@@ -532,7 +542,7 @@ function writeEnvironmentManifest(env = process.env, extras = {}) {
   try {
     const fp = environmentManifestPath(env);
     fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(fp, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+    atomicWriteJson(fp, manifest, 0o600);
   } catch { /* best-effort */ }
   return manifest;
 }
@@ -541,7 +551,7 @@ function readEnvironmentManifest(env = process.env) {
   try {
     const fp = environmentManifestPath(env);
     if (fs.existsSync(fp)) {
-      return JSON.parse(fs.readFileSync(fp, 'utf8'));
+      return JSON.parse(readRegularFileBounded(fp, 256 * 1024, 'environment.json'));
     }
   } catch {}
   return detectGlassTooling(env);
@@ -905,7 +915,7 @@ function auditLocalHtmlImageAssets(htmlContent, htmlFilePath) {
 // Renders an HTML file or URL in Headless Chrome (desktop 1440x900 or mobile 390x844 viewport)
 // and verifies inline <script> compilation, rendered DOM output, worktree CREW_PORT_BASE isolation, and UX/a11y checks.
 function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
-  const root = options.root || process.cwd();
+  const root = options.root || options.cwd || process.cwd();
   const env = options.env || process.env;
   const viewport = options.viewport === 'mobile' ? 'mobile' : 'desktop';
   const width = viewport === 'mobile' ? 390 : 1440;
@@ -940,7 +950,7 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
 
   if (!isUrl) {
     resolvedFile = path.resolve(root, effectiveTarget);
-    if (!effectiveTarget || !fs.existsSync(resolvedFile) || !fs.statSync(resolvedFile).isFile()) {
+    if (!effectiveTarget) {
       return {
         valid: false,
         exitCode: 1,
@@ -953,7 +963,29 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
         warnings: [],
       };
     }
-    htmlContent = fs.readFileSync(resolvedFile, 'utf8');
+    try {
+      htmlContent = readRegularFileBounded(
+        resolvedFile,
+        1024 * 1024,
+        path.basename(resolvedFile) || 'HTML file',
+        root
+      );
+    } catch (err) {
+      const msg = (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR' || /^Expected regular file/.test(err.message)))
+        ? `File not found: ${targetPathOrUrl}`
+        : (err && err.message ? err.message : `File not found: ${targetPathOrUrl}`);
+      return {
+        valid: false,
+        exitCode: 1,
+        surface: `${viewport}-glass`,
+        viewport: `${width}x${height}`,
+        ...(worktreePortBase !== null ? { worktreePortBase } : {}),
+        scriptsChecked: 0,
+        domRendered: false,
+        errors: [{ line: 1, message: msg }],
+        warnings: [],
+      };
+    }
   }
 
   const scriptRes = isUrl ? { valid: true, scriptsChecked: 0, errors: [] } : verifyHtmlInlineScripts(htmlContent, path.basename(resolvedFile));
@@ -1130,11 +1162,12 @@ function setGitExclude(root, excluded) {
   try {
     const excludeFile = path.join(root, '.git', 'info', 'exclude');
     if (!fs.existsSync(path.dirname(excludeFile))) return;
+    assertNoAncestorSymlinks(excludeFile, '.git/info/exclude', root);
     let current = '';
-    try { current = fs.readFileSync(excludeFile, 'utf8'); } catch { /* empty */ }
+    try { current = readRegularFileBounded(excludeFile, 256 * 1024, '.git/info/exclude', root); } catch { /* empty */ }
     const lines = current.split('\n').filter((l) => l.trim() !== '.hipster.json');
     if (excluded) lines.push('.hipster.json');
-    fs.writeFileSync(excludeFile, lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n');
+    atomicWriteFile(excludeFile, lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n', 0o644);
   } catch { /* best-effort */ }
 }
 
@@ -1143,13 +1176,13 @@ function readProjectConfig(root = process.cwd(), env = process.env) {
   const sharedFile = sharedProjectFile(root);
   try {
     if (fs.existsSync(localFile)) {
-      const localCfg = sanitizeProjectConfig(JSON.parse(fs.readFileSync(localFile, 'utf8')));
+      const localCfg = sanitizeProjectConfig(JSON.parse(readRegularFileBounded(localFile, 256 * 1024, 'local .hipster.json')));
       if (localCfg.shared === false) return localCfg;
     }
   } catch { /* fall through */ }
   try {
     if (fs.existsSync(sharedFile)) {
-      return sanitizeProjectConfig(JSON.parse(fs.readFileSync(sharedFile, 'utf8')));
+      return sanitizeProjectConfig(JSON.parse(readRegularFileBounded(sharedFile, 256 * 1024, '.hipster.json', root)));
     }
   } catch { /* fall through */ }
   return null;
@@ -1219,7 +1252,7 @@ function writeProjectConfig(root = process.cwd(), patch = {}, env = process.env)
 
   if (merged.shared === false) {
     fs.mkdirSync(path.dirname(localFile), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(localFile, JSON.stringify(merged, null, 2) + '\n', { mode: 0o600 });
+    atomicWriteJson(localFile, merged, 0o600);
     try { if (fs.existsSync(sharedFile)) fs.unlinkSync(sharedFile); } catch { /* ignore */ }
     try {
       execFileSync('git', ['rm', '--cached', '-f', '.hipster.json'], { cwd: root, stdio: 'ignore', timeout: 1500 });
@@ -1227,7 +1260,7 @@ function writeProjectConfig(root = process.cwd(), patch = {}, env = process.env)
     setGitExclude(root, true);
   } else {
     setGitExclude(root, false);
-    fs.writeFileSync(sharedFile, JSON.stringify(merged, null, 2) + '\n');
+    atomicWriteJson(sharedFile, merged, 0o644);
     try { if (fs.existsSync(localFile)) fs.unlinkSync(localFile); } catch { /* ignore */ }
   }
   if (patch.persona !== undefined) {
@@ -1242,27 +1275,26 @@ function readCrewPeerStores(root = process.cwd(), env = process.env) {
   for (const desc of registry.personas) {
     if (desc.id === 'hipster') continue;
     const fp = path.join(root, desc.storeFile);
-    if (!fs.existsSync(fp)) continue;
     try {
-      const parsed = JSON.parse(fs.readFileSync(fp, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) peers[desc.id] = parsed;
-    } catch { /* ignore malformed peer store */ }
+      const parsed = JSON.parse(readRegularFileBounded(fp, 256 * 1024, desc.storeFile, root));
+      if (isPlainObject(parsed)) peers[desc.id] = parsed;
+    } catch { /* ignore missing/malformed peer store */ }
   }
   const inboxPath = path.join(root, RAINMAKER_INBOX_FILE);
   let inboxPending = 0;
-  if (fs.existsSync(inboxPath)) {
-    try {
-      const raw = fs.readFileSync(inboxPath, 'utf8');
-      for (const line of raw.split('\n')) {
-        const t = line.trim();
-        if (!t.startsWith('{')) continue;
-        try {
-          const item = JSON.parse(t);
-          if (!item.status || item.status === 'pending' || item.status === 'proposed') inboxPending++;
-        } catch {}
-      }
-    } catch {}
-  }
+  try {
+    const raw = readRegularFileBounded(inboxPath, 512 * 1024, RAINMAKER_INBOX_FILE, root);
+    for (const line of raw.split('\n')) {
+      const t = line.trim();
+      if (!t.startsWith('{')) continue;
+      try {
+        const item = JSON.parse(t);
+        if (isPlainObject(item) && (!item.status || item.status === 'pending' || item.status === 'proposed')) {
+          inboxPending++;
+        }
+      } catch {}
+    }
+  } catch {}
   return { peers, inboxPending };
 }
 
@@ -1362,7 +1394,7 @@ function appendCrewInboxProposal(root = process.cwd(), proposal = {}) {
     status: 'pending',
   };
   const fp = path.join(root, RAINMAKER_INBOX_FILE);
-  fs.appendFileSync(fp, JSON.stringify(record) + '\n', 'utf8');
+  appendNoFollow(fp, JSON.stringify(record) + '\n', RAINMAKER_INBOX_FILE, 0o600, root);
   return record;
 }
 
@@ -1447,8 +1479,9 @@ function sanitizeTasteProfile(raw = {}) {
 function readTasteProfile(env = process.env) {
   const fp = tasteProfilePath(env);
   try {
-    if (fs.existsSync(fp)) {
-      return sanitizeTasteProfile(JSON.parse(fs.readFileSync(fp, 'utf8')));
+    const parsed = JSON.parse(readRegularFileBounded(fp, 256 * 1024, 'taste-profile.json'));
+    if (isPlainObject(parsed)) {
+      return sanitizeTasteProfile(parsed);
     }
   } catch { /* fall back to empty profile */ }
   return sanitizeTasteProfile({});
