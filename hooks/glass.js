@@ -912,6 +912,35 @@ function auditLocalHtmlImageAssets(htmlContent, htmlFilePath) {
   return issues;
 }
 
+const HEADLESS_CHROME_KEYCHAIN_ARGS = Object.freeze([
+  '--use-mock-keychain',
+  '--password-store=basic',
+]);
+
+function buildHeadlessChromeArgs(targetUrl, { profileDir, width = 1440, height = 900, viewport = 'desktop' } = {}) {
+  const args = [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    ...HEADLESS_CHROME_KEYCHAIN_ARGS,
+    `--user-data-dir=${profileDir}`,
+    `--window-size=${width},${height}`,
+    '--virtual-time-budget=1500',
+    '--dump-dom',
+    targetUrl,
+  ];
+  if (viewport === 'mobile') {
+    args.splice(
+      args.length - 2,
+      0,
+      '--user-agent=Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+    );
+  }
+  return args;
+}
+
 // Renders an HTML file or URL in Headless Chrome (desktop 1440x900 or mobile 390x844 viewport)
 // and verifies inline <script> compilation, rendered DOM output, worktree CREW_PORT_BASE isolation, and UX/a11y checks.
 function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
@@ -1028,21 +1057,12 @@ function verifyLiveGlassSurface(targetPathOrUrl, options = {}) {
   const targetUrl = isUrl ? effectiveTarget : `file://${resolvedFile}`;
   const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'hipster-chrome-'));
   try {
-    const chromeArgs = [
-      '--headless=new',
-      '--disable-gpu',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-extensions',
-      `--user-data-dir=${tmpProfile}`,
-      `--window-size=${width},${height}`,
-      '--virtual-time-budget=1500',
-      '--dump-dom',
-      targetUrl,
-    ];
-    if (viewport === 'mobile') {
-      chromeArgs.splice(chromeArgs.length - 2, 0, '--user-agent=Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1');
-    }
+    const chromeArgs = buildHeadlessChromeArgs(targetUrl, {
+      profileDir: tmpProfile,
+      width,
+      height,
+      viewport,
+    });
     const res = spawnSync(chromeBin, chromeArgs, {
       encoding: 'utf8',
       timeout: 12000,
@@ -1690,6 +1710,8 @@ function formatGainSummary(root = process.cwd(), env = process.env) {
 module.exports = {
   verifyHtmlInlineScripts,
   verifyFileOrDirScripts,
+  HEADLESS_CHROME_KEYCHAIN_ARGS,
+  buildHeadlessChromeArgs,
   verifyLiveGlassSurface,
   auditStaticHtmlUxAndA11y,
   auditLocalHtmlImageAssets,

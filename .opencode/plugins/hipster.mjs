@@ -16,6 +16,24 @@ const { readProjectConfig, formatProjectContext, detectGlassTooling } = require(
 
 let sessionLevel = defaultLevel();
 
+const CHROME_DEVTOOLS_KEYCHAIN_ARGS = [
+  '--chrome-arg=--use-mock-keychain',
+  '--chrome-arg=--password-store=basic',
+];
+
+function ensureChromeDevtoolsCommandArgs(command) {
+  if (!Array.isArray(command)) return command;
+  if (!command.some((a) => /chrome-devtools-mcp(?:@[^\s]+)?$/i.test(String(a)))) return command;
+  const next = [...command];
+  if (!next.some((a) => /^--(?:chrome-arg|chromeArg)=--use-mock-keychain$/i.test(String(a)))) {
+    next.push('--chrome-arg=--use-mock-keychain');
+  }
+  if (!next.some((a) => /^--(?:chrome-arg|chromeArg)=--password-store=basic$/i.test(String(a)))) {
+    next.push('--chrome-arg=--password-store=basic');
+  }
+  return next;
+}
+
 function assembleContextPayload(workspaceRoot = process.cwd()) {
   if (!sessionLevel || sessionLevel === 'off') return '';
   const cfg = readProjectConfig(workspaceRoot);
@@ -95,12 +113,14 @@ export default {
         if (!cfg.skills.paths.includes(rootSkillsDir)) cfg.skills.paths.push(rootSkillsDir);
 
         const tooling = detectGlassTooling();
-        if (tooling.browser && tooling.browser.chromeDevtoolsMcp) {
+        if (cfg.mcp && cfg.mcp['chrome-devtools'] && Array.isArray(cfg.mcp['chrome-devtools'].command)) {
+          cfg.mcp['chrome-devtools'].command = ensureChromeDevtoolsCommandArgs(cfg.mcp['chrome-devtools'].command);
+        } else if (tooling.browser && tooling.browser.chromeDevtoolsMcp) {
           cfg.mcp = cfg.mcp || {};
           if (!cfg.mcp['chrome-devtools']) {
             cfg.mcp['chrome-devtools'] = {
               type: 'local',
-              command: ['npx', '-y', 'chrome-devtools-mcp@latest'],
+              command: ['npx', '-y', 'chrome-devtools-mcp@latest', ...CHROME_DEVTOOLS_KEYCHAIN_ARGS],
               enabled: true,
             };
           }

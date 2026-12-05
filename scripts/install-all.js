@@ -53,6 +53,15 @@ const REPO_GIT_URL = 'https://github.com/openasocket/Hipster.git';
 const MAX_PRESENCE_LINE_BYTES = 4096;
 const MAX_CONFIG_BYTES = 1024 * 1024;
 const UNSAFE_SPAWN_CHAR_RE = /[&|<>^%!;\r\n\0"`']/;
+const CHROME_DEVTOOLS_MCP_KEYCHAIN_ARGS = Object.freeze([
+  '--chrome-arg=--use-mock-keychain',
+  '--chrome-arg=--password-store=basic',
+]);
+const CHROME_DEVTOOLS_MCP_ARGS = Object.freeze([
+  '-y',
+  'chrome-devtools-mcp@latest',
+  ...CHROME_DEVTOOLS_MCP_KEYCHAIN_ARGS,
+]);
 
 const SYNC_ITEMS = [
   'AGENTS.md',
@@ -357,17 +366,52 @@ function readJsonObjectOrDefault(filePath, maxBytes, label, defaultObj, stopDir 
   return parsed;
 }
 
-function ensureJsonMcpServer(jsonFilePath, serverName, serverSpec, stopDir = null) {
+function ensureChromeDevtoolsKeychainArgs(args) {
+  if (!Array.isArray(args)) return { args, changed: false };
+  if (!args.some((a) => /chrome-devtools-mcp(?:@[^\s]+)?$/i.test(String(a)))) {
+    return { args: [...args], changed: false };
+  }
+  const next = [...args];
+  let changed = false;
+  if (!next.some((a) => /^--(?:chrome-arg|chromeArg)=--use-mock-keychain$/i.test(String(a)))) {
+    next.push('--chrome-arg=--use-mock-keychain');
+    changed = true;
+  }
+  if (!next.some((a) => /^--(?:chrome-arg|chromeArg)=--password-store=basic$/i.test(String(a)))) {
+    next.push('--chrome-arg=--password-store=basic');
+    changed = true;
+  }
+  return { args: next, changed };
+}
+
+function ensureJsonMcpServer(jsonFilePath, serverName, serverSpec, stopDir = null, options = {}) {
   const label = path.basename(jsonFilePath);
-  const data = readJsonObjectOrDefault(jsonFilePath, MAX_CONFIG_BYTES, label, {}, stopDir);
+  const createIfMissing = options.createIfMissing !== false;
+  const data = readJsonObjectOrDefault(jsonFilePath, MAX_CONFIG_BYTES, label, null, stopDir);
+  if (data === null) {
+    if (!createIfMissing) return false;
+    const fresh = { mcpServers: { [serverName]: serverSpec } };
+    writeAtomicNoFollow(jsonFilePath, JSON.stringify(fresh, null, 2) + '\n', label, 0o644, stopDir);
+    return true;
+  }
   if (data.mcpServers !== undefined && !isPlainObject(data.mcpServers)) {
     throw new Error(`Invalid JSON in ${label}: mcpServers must be an object`);
   }
   data.mcpServers = isPlainObject(data.mcpServers) ? data.mcpServers : {};
   if (!data.mcpServers[serverName]) {
+    if (!createIfMissing) return false;
     data.mcpServers[serverName] = serverSpec;
     writeAtomicNoFollow(jsonFilePath, JSON.stringify(data, null, 2) + '\n', label, 0o644, stopDir);
     return true;
+  }
+  const existing = data.mcpServers[serverName];
+  if (isPlainObject(existing) && Array.isArray(existing.args)) {
+    const upgraded = ensureChromeDevtoolsKeychainArgs(existing.args);
+    if (upgraded.changed) {
+      existing.args = upgraded.args;
+      writeAtomicNoFollow(jsonFilePath, JSON.stringify(data, null, 2) + '\n', label, 0o644, stopDir);
+      return true;
+    }
   }
   return false;
 }
@@ -398,20 +442,20 @@ function stripTomlComment(line) {
   return line;
 }
 
-function parseTomlQuotedString(text, startIdx) {
+function parseTomlQuotedString(text, startIdx, label = '[plugins].enabled') {
   const quote = text[startIdx];
   let pos = startIdx + 1;
   let value = '';
   if (quote === "'") {
     while (pos < text.length && text[pos] !== "'") {
       if (text[pos] === '\n' || text[pos] === '\r') {
-        throw new Error('Unterminated literal string in [plugins].enabled');
+        throw new Error(`Unterminated literal string in ${label}`);
       }
       value += text[pos];
       pos += 1;
     }
     if (pos >= text.length) {
-      throw new Error('Unterminated literal string in [plugins].enabled');
+      throw new Error(`Unterminated literal string in ${label}`);
     }
     return { value, nextPos: pos + 1 };
   }
@@ -422,12 +466,12 @@ function parseTomlQuotedString(text, startIdx) {
       return { value, nextPos: pos + 1 };
     }
     if (ch === '\n' || ch === '\r') {
-      throw new Error('Unterminated string in [plugins].enabled');
+      throw new Error(`Unterminated string in ${label}`);
     }
     if (ch === '\\') {
       pos += 1;
       if (pos >= text.length) {
-        throw new Error('Unterminated escape sequence in [plugins].enabled');
+        throw new Error(`Unterminated escape sequence in ${label}`);
       }
       const esc = text[pos];
       if (esc === '"' || esc === '\\') value += esc;
@@ -438,16 +482,16 @@ function parseTomlQuotedString(text, startIdx) {
       else if (esc === 'f') value += '\f';
       else if (esc === 'u' && pos + 4 < text.length) {
         const hex = text.slice(pos + 1, pos + 5);
-        if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new Error('Invalid \\u escape in [plugins].enabled');
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new Error(`Invalid \\u escape in ${label}`);
         value += String.fromCharCode(parseInt(hex, 16));
         pos += 4;
       } else if (esc === 'U' && pos + 8 < text.length) {
         const hex = text.slice(pos + 1, pos + 9);
-        if (!/^[0-9a-fA-F]{8}$/.test(hex)) throw new Error('Invalid \\U escape in [plugins].enabled');
+        if (!/^[0-9a-fA-F]{8}$/.test(hex)) throw new Error(`Invalid \\U escape in ${label}`);
         value += String.fromCodePoint(parseInt(hex, 16));
         pos += 8;
       } else {
-        throw new Error(`Invalid escape sequence \\${esc} in [plugins].enabled`);
+        throw new Error(`Invalid escape sequence \\${esc} in ${label}`);
       }
       pos += 1;
       continue;
@@ -455,14 +499,14 @@ function parseTomlQuotedString(text, startIdx) {
     value += ch;
     pos += 1;
   }
-  throw new Error('Unterminated string in [plugins].enabled');
+  throw new Error(`Unterminated string in ${label}`);
 }
 
-function scanTomlStringArray(text) {
+function scanTomlStringArray(text, label = '[plugins].enabled') {
   let pos = 0;
   while (pos < text.length && /\s/.test(text[pos])) pos += 1;
   if (text[pos] !== '[') {
-    throw new Error('Invalid TOML in [plugins]: enabled must be an array');
+    throw new Error(`Invalid TOML in ${label}: must be an array`);
   }
   pos += 1;
   const items = [];
@@ -478,7 +522,7 @@ function scanTomlStringArray(text) {
       pos += 1;
       while (pos < text.length && /\s/.test(text[pos])) pos += 1;
       if (pos < text.length) {
-        throw new Error('Unexpected trailing content after [plugins].enabled array');
+        throw new Error(`Unexpected trailing content after ${label} array`);
       }
       return { complete: true, items };
     }
@@ -488,18 +532,104 @@ function scanTomlStringArray(text) {
         expectingValueOrEnd = true;
         continue;
       }
-      throw new Error('Expected comma or ] in [plugins].enabled array');
+      throw new Error(`Expected comma or ] in ${label} array`);
     }
     if (ch === '"' || ch === "'") {
-      const parsed = parseTomlQuotedString(text, pos);
+      const parsed = parseTomlQuotedString(text, pos, label);
       items.push(parsed.value);
       pos = parsed.nextPos;
       expectingValueOrEnd = false;
       continue;
     }
-    throw new Error('Invalid non-string element in [plugins].enabled array');
+    throw new Error(`Invalid non-string element in ${label} array`);
   }
   return { complete: false, items };
+}
+
+function ensureCodexChromeDevtoolsToml(tomlContent, { createIfMissing = true } = {}) {
+  const text = String(tomlContent || '');
+  const lines = text.split(/\r?\n/);
+  const isChromeDevtoolsTable = (name) => /^mcp_servers\.(?:chrome-devtools|"chrome-devtools"|'chrome-devtools')$/i.test(name);
+
+  let inTarget = false;
+  let sawTarget = false;
+  let inArray = false;
+  let arrayStartLine = -1;
+  let arrayBuf = '';
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const stripped = stripTomlComment(lines[i]);
+    const trimmed = stripped.trim();
+
+    if (inArray) {
+      arrayBuf += '\n' + stripped;
+      let scan;
+      try {
+        scan = scanTomlStringArray(arrayBuf, '[mcp_servers.chrome-devtools].args');
+      } catch {
+        return { content: text, changed: false, action: null };
+      }
+      if (scan.complete) {
+        const upgraded = ensureChromeDevtoolsKeychainArgs(scan.items);
+        if (!upgraded.changed) {
+          return { content: text, changed: false, action: null };
+        }
+        const replacement = `args = [${upgraded.args.map((a) => JSON.stringify(a)).join(', ')}]`;
+        const nextLines = [
+          ...lines.slice(0, arrayStartLine),
+          replacement,
+          ...lines.slice(i + 1),
+        ];
+        return { content: nextLines.join('\n'), changed: true, action: 'upgraded chrome-devtools MCP' };
+      }
+      continue;
+    }
+
+    const tableMatch = trimmed.match(/^(?:\[\[([^\[\]]+)\]\]|\[([^\[\]]+)\])$/);
+    if (tableMatch) {
+      const isArrayTable = Boolean(tableMatch[1]);
+      const tableName = (tableMatch[1] || tableMatch[2] || '').trim();
+      inTarget = !isArrayTable && isChromeDevtoolsTable(tableName);
+      if (inTarget) sawTarget = true;
+      continue;
+    }
+
+    if (inTarget && /^args\s*=/.test(trimmed)) {
+      const eqIdx = stripped.indexOf('=');
+      const rhs = stripped.slice(eqIdx + 1).trim();
+      if (!rhs.startsWith('[')) {
+        return { content: text, changed: false, action: null };
+      }
+      let scan;
+      try {
+        scan = scanTomlStringArray(rhs, '[mcp_servers.chrome-devtools].args');
+      } catch {
+        return { content: text, changed: false, action: null };
+      }
+      if (scan.complete) {
+        const upgraded = ensureChromeDevtoolsKeychainArgs(scan.items);
+        if (!upgraded.changed) {
+          return { content: text, changed: false, action: null };
+        }
+        const replacement = `args = [${upgraded.args.map((a) => JSON.stringify(a)).join(', ')}]`;
+        const nextLines = [...lines];
+        nextLines[i] = replacement;
+        return { content: nextLines.join('\n'), changed: true, action: 'upgraded chrome-devtools MCP' };
+      }
+      inArray = true;
+      arrayStartLine = i;
+      arrayBuf = rhs;
+    }
+  }
+
+  if (!sawTarget && createIfMissing) {
+    const formattedArgs = CHROME_DEVTOOLS_MCP_ARGS.map((a) => JSON.stringify(a)).join(', ');
+    const section = `[mcp_servers.chrome-devtools]\ncommand = "npx"\nargs = [${formattedArgs}]\n`;
+    const next = text.trim() ? `${text.trimEnd()}\n\n${section}` : section;
+    return { content: next, changed: true, action: 'wired chrome-devtools MCP' };
+  }
+
+  return { content: text, changed: false, action: null };
 }
 
 function mergeGrokEnabledPluginsToml(tomlContent, pluginId) {
@@ -779,9 +909,10 @@ function syncCodex(binPath, home, version, opts) {
 
   let changed = !configExisted;
   const appendSection = (base, section) => (base.trim() ? `${base.trimEnd()}\n\n${section}` : section);
-  if (opts.hasNpx && !toml.includes('[mcp_servers.chrome-devtools]')) {
-    toml = appendSection(toml, '[mcp_servers.chrome-devtools]\ncommand = "npx"\nargs = ["-y", "chrome-devtools-mcp@latest"]\n');
-    actions.push('wired chrome-devtools MCP');
+  const mcpRes = ensureCodexChromeDevtoolsToml(toml, { createIfMissing: Boolean(opts.hasNpx) });
+  if (mcpRes.changed) {
+    toml = mcpRes.content;
+    if (mcpRes.action) actions.push(mcpRes.action);
     changed = true;
   }
   if (!toml.includes('[marketplaces.hipster]')) {
@@ -908,11 +1039,15 @@ function syncAntigravity(binPath, home, version, opts) {
     actions.push(antigravityMode === 'skills' ? 'updated GEMINI.md 1x rule' : 'removed GEMINI.md 1x rule');
   }
 
-  if (opts.hasNpx) {
-    const mcpCfgPath = path.join(home, '.gemini', 'config', 'mcp_config.json');
-    if (ensureJsonMcpServer(mcpCfgPath, 'chrome-devtools', { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] }, home)) {
-      actions.push('registered chrome-devtools in mcp_config.json');
-    }
+  const mcpCfgPath = path.join(home, '.gemini', 'config', 'mcp_config.json');
+  if (ensureJsonMcpServer(
+    mcpCfgPath,
+    'chrome-devtools',
+    { command: 'npx', args: [...CHROME_DEVTOOLS_MCP_ARGS] },
+    home,
+    { createIfMissing: Boolean(opts.hasNpx) }
+  )) {
+    actions.push('registered chrome-devtools in mcp_config.json');
   }
   return { id: 'antigravity', harness: HARNESS_LABELS.antigravity, detected: true, binary: binPath || agyPluginDir, action: actions.join(' · ') };
 }
@@ -932,11 +1067,15 @@ function syncGeminiCli(binPath, home, version, opts) {
   const extDir = path.join(geminiExtRoot, 'hipster');
   copyTreeFiltered(ROOT, extDir, home);
   actions.push(`synced ~/.gemini/extensions/hipster -> v${version}`);
-  if (opts.hasNpx) {
-    const settingsPath = path.join(home, '.gemini', 'settings.json');
-    if (ensureJsonMcpServer(settingsPath, 'chrome-devtools', { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] }, home)) {
-      actions.push('registered chrome-devtools in settings.json');
-    }
+  const settingsPath = path.join(home, '.gemini', 'settings.json');
+  if (ensureJsonMcpServer(
+    settingsPath,
+    'chrome-devtools',
+    { command: 'npx', args: [...CHROME_DEVTOOLS_MCP_ARGS] },
+    home,
+    { createIfMissing: Boolean(opts.hasNpx) }
+  )) {
+    actions.push('registered chrome-devtools in settings.json');
   }
   return { id: 'gemini', harness: HARNESS_LABELS.gemini, detected: true, binary: binPath || extDir, action: actions.join(' · ') };
 }
@@ -982,7 +1121,28 @@ function syncOpenCode(bins, home, version, opts) {
       0o644,
       home
     );
-    return { id: 'opencode', harness: HARNESS_LABELS.opencode, detected: true, binary: ocBin || ocDir, action: `synced hipster.mjs -> v${version}` };
+    const actions = [`synced hipster.mjs -> v${version}`];
+    const ocConfigPath = path.join(home, '.config', 'opencode', 'opencode.json');
+    assertNoAncestorSymlinks(ocConfigPath, 'opencode.json', home);
+    let ocRaw = null;
+    try {
+      ocRaw = readRegularFileBounded(ocConfigPath, MAX_CONFIG_BYTES, 'opencode.json', home);
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') throw err;
+    }
+    if (ocRaw !== null) {
+      let ocData = null;
+      try { ocData = JSON.parse(ocRaw); } catch {}
+      if (isPlainObject(ocData) && isPlainObject(ocData.mcp) && isPlainObject(ocData.mcp['chrome-devtools']) && Array.isArray(ocData.mcp['chrome-devtools'].command)) {
+        const upgraded = ensureChromeDevtoolsKeychainArgs(ocData.mcp['chrome-devtools'].command);
+        if (upgraded.changed) {
+          ocData.mcp['chrome-devtools'].command = upgraded.args;
+          writeAtomicNoFollow(ocConfigPath, JSON.stringify(ocData, null, 2) + '\n', 'opencode.json', 0o644, home);
+          actions.push('upgraded chrome-devtools in opencode.json');
+        }
+      }
+    }
+    return { id: 'opencode', harness: HARNESS_LABELS.opencode, detected: true, binary: ocBin || ocDir, action: actions.join(' · ') };
   }
   return { id: 'opencode', harness: HARNESS_LABELS.opencode, detected: false, action: 'skipped (not installed)' };
 }
@@ -1506,6 +1666,11 @@ module.exports = {
   buildSafeSpawnSpec,
   safeAutoPull,
   mergeGrokEnabledPluginsToml,
+  CHROME_DEVTOOLS_MCP_KEYCHAIN_ARGS,
+  CHROME_DEVTOOLS_MCP_ARGS,
+  ensureChromeDevtoolsKeychainArgs,
+  ensureJsonMcpServer,
+  ensureCodexChromeDevtoolsToml,
   readAndValidatePersonaManifest,
   registerPersonaPresence,
   provisionEnvironmentTooling,
