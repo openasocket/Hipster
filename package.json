@@ -15,7 +15,9 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "sync": "node scripts/install-all.js",
-    "install:all": "node scripts/install-all.js"
+    "install:all": "node scripts/install-all.js",
+    "tools:check": "node scripts/install-tools.js --check",
+    "install:tools": "node scripts/install-tools.js"
   },
   "files": [
     "AGENTS.md",
@@ -39,6 +41,7 @@
     ".opencode/",
     "agents/",
     "assets/*.svg",
+    "engine/",
     "hooks/",
     "lib/",
     "pi-extension/",
@@ -47,6 +50,7 @@
     "scripts/codex-config.js",
     "scripts/cursor-sync.js",
     "scripts/install-all.js",
+    "scripts/install-tools.js",
     "skills/"
   ]
 }
