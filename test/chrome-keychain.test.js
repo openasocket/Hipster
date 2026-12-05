@@ -314,6 +314,12 @@ test('syncAllHarnesses wires and upgrades chrome-devtools-mcp keychain args acro
       JSON.stringify({ mcpServers: { 'chrome-devtools': { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] } } }, null, 2),
       'utf8'
     );
+    fs.mkdirSync(path.join(tmpHome, '.gemini', 'antigravity'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpHome, '.gemini', 'antigravity', 'mcp_config.json'),
+      JSON.stringify({ mcpServers: { 'chrome-devtools': { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] } } }, null, 2),
+      'utf8'
+    );
 
     fs.mkdirSync(path.join(tmpHome, '.gemini', 'extensions'), { recursive: true });
     fs.writeFileSync(
@@ -365,9 +371,11 @@ test('syncAllHarnesses wires and upgrades chrome-devtools-mcp keychain args acro
     assert.ok(codexToml.includes('--chrome-arg=--use-mock-keychain'));
     assert.ok(codexToml.includes('--chrome-arg=--password-store=basic'));
 
-    // 3. Antigravity: .gemini/config/mcp_config.json upgraded
+    // 3. Antigravity: .gemini/config/mcp_config.json & .gemini/antigravity/mcp_config.json upgraded
     const agyMcp = JSON.parse(fs.readFileSync(path.join(tmpHome, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
     assert.deepStrictEqual(agyMcp.mcpServers['chrome-devtools'].args, [...CHROME_DEVTOOLS_MCP_ARGS]);
+    const agyAltMcp = JSON.parse(fs.readFileSync(path.join(tmpHome, '.gemini', 'antigravity', 'mcp_config.json'), 'utf8'));
+    assert.deepStrictEqual(agyAltMcp.mcpServers['chrome-devtools'].args, [...CHROME_DEVTOOLS_MCP_ARGS]);
 
     // 4. Gemini CLI: .gemini/settings.json upgraded
     const geminiSettings = JSON.parse(fs.readFileSync(path.join(tmpHome, '.gemini', 'settings.json'), 'utf8'));
@@ -400,7 +408,110 @@ test('syncAllHarnesses wires and upgrades chrome-devtools-mcp keychain args acro
     const codexAfter = fs.readFileSync(path.join(tmpHome, '.codex', 'config.toml'), 'utf8');
     assert.strictEqual((codexAfter.match(/--use-mock-keychain/g) || []).length, 1);
     assert.strictEqual((codexAfter.match(/--password-store=basic/g) || []).length, 1);
+    const agyAltAfter = JSON.parse(fs.readFileSync(path.join(tmpHome, '.gemini', 'antigravity', 'mcp_config.json'), 'utf8'));
+    assert.deepStrictEqual(agyAltAfter.mcpServers['chrome-devtools'].args, [...CHROME_DEVTOOLS_MCP_ARGS]);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('hooks/guard.js blocks headless Chrome & chrome-devtools-mcp launches/configs missing macOS keychain suppression flags', () => {
+  const { check, findChromeKeychainLeak } = require('../hooks/guard');
+  const env = { ...process.env, HIPSTER_GUARD: '1' };
+
+  // 1. Direct headless Chrome CLI launch missing both flags -> blocked
+  const leak1 = check(
+    'Bash',
+    { command: '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --dump-dom http://127.0.0.1:4100/' },
+    'full',
+    { cwd: ROOT, env }
+  );
+  assert.match(leak1, /chrome-keychain gate/);
+  assert.match(leak1, /--use-mock-keychain/);
+  assert.match(leak1, /--password-store=basic/);
+
+  // 2. Partial flag (--use-mock-keychain without --password-store=basic) -> blocked
+  const leak2 = check(
+    'Bash',
+    { command: 'google-chrome --headless --use-mock-keychain --print-to-pdf=out.pdf index.html' },
+    'full',
+    { cwd: ROOT, env }
+  );
+  assert.match(leak2, /chrome-keychain gate/);
+  assert.match(leak2, /--password-store=basic/);
+
+  // 3. chrome-devtools-mcp CLI launch missing keychain args -> blocked
+  const leak3 = check(
+    'Bash',
+    { command: 'npx -y chrome-devtools-mcp@latest' },
+    'full',
+    { cwd: ROOT, env }
+  );
+  assert.match(leak3, /chrome-keychain gate/);
+  assert.match(leak3, /--chrome-arg=--use-mock-keychain/);
+  assert.match(leak3, /--chrome-arg=--password-store=basic/);
+
+  // 4. Compliant headless Chrome & chrome-devtools-mcp CLI launches -> allowed
+  assert.strictEqual(
+    check(
+      'Bash',
+      { command: '"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --use-mock-keychain --password-store=basic --dump-dom http://127.0.0.1:4100/' },
+      'full',
+      { cwd: ROOT, env }
+    ),
+    null
+  );
+  assert.strictEqual(
+    check(
+      'Bash',
+      { command: 'npx -y chrome-devtools-mcp@latest --chrome-arg=--use-mock-keychain --chrome-arg=--password-store=basic' },
+      'full',
+      { cwd: ROOT, env }
+    ),
+    null
+  );
+
+  // 5. Read/search commands mentioning --headless -> allowed (no false positives)
+  for (const cmd of [
+    'git grep -- "--headless"',
+    'grep -n "--headless" hooks/glass.js',
+    'echo "--headless=new"',
+  ]) {
+    assert.strictEqual(findChromeKeychainLeak('Bash', { command: cmd }), null, `expected no leak for: ${cmd}`);
+  }
+
+  // 6. Full Write to .mcp.json / mcp_config.json missing keychain args -> blocked; compliant -> allowed
+  const badMcpJson = JSON.stringify({
+    mcpServers: {
+      'chrome-devtools': { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] },
+    },
+  });
+  const leak4 = check('Write', { file_path: '.mcp.json', content: badMcpJson }, 'full', { cwd: ROOT, env });
+  assert.match(leak4, /chrome-keychain gate/);
+  assert.match(
+    check('Write', { file_path: '/tmp/mcp_config.json', content: badMcpJson }, 'full', { cwd: ROOT, env }),
+    /chrome-keychain gate/
+  );
+
+  const goodMcpJson = JSON.stringify({
+    mcpServers: {
+      'chrome-devtools': {
+        command: 'npx',
+        args: ['-y', 'chrome-devtools-mcp@latest', '--chrome-arg=--use-mock-keychain', '--chrome-arg=--password-store=basic'],
+      },
+    },
+  });
+  assert.strictEqual(check('Write', { file_path: '.mcp.json', content: goodMcpJson }, 'full', { cwd: ROOT, env }), null);
+});
+
+test('UX/Verify skills and verifier agent document macOS Chrome Keychain suppression flags', () => {
+  for (const rel of [
+    'skills/hipster-ux/SKILL.md',
+    'skills/hipster-verify/SKILL.md',
+    'agents/hipster-verifier.md',
+  ]) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.ok(content.includes('--use-mock-keychain'), `${rel} must reference --use-mock-keychain`);
+    assert.ok(content.includes('--password-store=basic'), `${rel} must reference --password-store=basic`);
   }
 });
