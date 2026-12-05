@@ -55,7 +55,7 @@ Sole writer: `.hipster.json`, kits, `$CREW_CONFIG_DIR/memory/agents/hipster/`. N
 
 /hipster (/sammy): lite|full|paranoid|off; samuel|samantha; brand|taste|diagram|memory|verify; /hipster-{ux,dx,diagram,verify,memory,gain}; .crew/sparks.yaml.
 
-## Git Commit Trailer
+## Git Commits & Releases
 
-Enabled by default (skip if `CREW_GIT_TRAILERS=0` or `"gitTrailers": false` in `.crew.json` / `$CREW_CONFIG_DIR/registry.json`). When creating a git commit for work Hipster contributed to, append **one** single-line `Crew:` trailer (strip the repeated `hipster-` skill prefix; omit root skill; combine multiple personas on one line linking `https://thecrewis.here`):
-`Crew: Hipster (<short-skill>) <https://thecrewis.here/hipster>` or `Crew: Hipster <https://thecrewis.here/hipster>`
+- **Commits:** Clear subject + bulleted body (what changed + verification; never bare 1-line) + 1 `Crew:` trailer (`Crew: Hipster [(<short-skill>)] <https://thecrewis.here/hipster>` or FlashMob `plan.gitTrailer`; strip `hipster-`, combine peers via `https://thecrewis.here`; skip only if `CREW_GIT_TRAILERS=0` or `"gitTrailers": false`).
+- **Releases:** Every tag/GitHub Release MUST use explicit Markdown `--notes`/`--notes-file` (`## What's Changed`, highlights, commits, verification, `**Full Changelog**` link); never bare `--generate-notes`.
