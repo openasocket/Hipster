@@ -29,7 +29,7 @@
   <img src="https://img.shields.io/badge/live--glass-vm.Script%20%2B%20Desktop%2FMobile%20CDP%20Verified-C84B31?style=flat-square&labelColor=F4EFE6&color=C84B31" alt="vm.Script + Desktop/Mobile CDP Verified">
   <img src="https://img.shields.io/badge/DX-1--Command%20Zero--Config%20Ergonomics-B45309?style=flat-square&labelColor=F4EFE6&color=B45309" alt="1-Command Zero-Config Ergonomics">
   <a href="https://www.itsavibe.ai"><img src="https://img.shields.io/badge/provenance-VIBES%20Audit%20%26%20Local%20Telemetry-1D4ED8?style=flat-square&labelColor=F4EFE6&color=1D4ED8" alt="VIBES Audit & Local Telemetry"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/version-v0.2.11%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.11 AGPL-3.0-only"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/version-v0.2.12%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.12 AGPL-3.0-only"></a>
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@
 
 <p align="center">
   <strong>Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.</strong><br>
-  <sub>The Human Experience (UX/DX), <strong>Slop-Deck-to-Masterpiece (<code>PPTX</code> · <code>DOCX</code> · <code>PDF</code>)</strong>, Corporate Brand System, Anti-Slop Polish &amp; Live-Glass E2E Verification pillar of the <strong>5-Character Crew</strong> (<code>RainMaker</code> · <code>PropellerHead</code> · <code>NeckBeard</code> · <code>Hipster</code> · <code>EdgeLord</code>).</sub>
+  <sub>The Human Experience (UX/DX), <strong>Slop-Deck-to-Masterpiece (<code>PPTX</code> · <code>DOCX</code> · <code>PDF</code>)</strong>, Corporate Brand System, Anti-Slop Polish &amp; Live-Glass E2E Verification pillar of the <strong>Crew Universe</strong> (13 core personas + dynamic drop-in discovery via <code>$CREW_CONFIG_DIR/registry/personas/*.json</code>, anchored by the 5-character core build squad <code>RainMaker</code> · <code>PropellerHead</code> · <code>NeckBeard</code> · <code>Hipster</code> · <code>EdgeLord</code>).</sub>
 </p>
 
 | **Slick Sammy — Samuel** (`/hipster persona samuel`) | **Slick Sammy — Samantha** (`/hipster persona samantha`) |
@@ -53,7 +53,7 @@ They have watched a hundred *"100% unit-test passing"* features ship to producti
 
 Where **`NeckBeard` (`Ashy Larry / Lari`)** guards the backend code, trust boundary, and named load, **`Hipster` (`Slick Sammy` — Samuel / Samantha)** guards the **human experience across every visual and terminal surface—websites, apps, PowerPoint presentations (`PPTX`), Word briefs (`DOCX`), `PDF` reports, and CLIs**. Hand Sammy a rough UI, a cryptic CLI, or **your ugly AI/corporate slop deck**, and they turn it into a **visual masterpiece**: enforcing your local Corporate Brand Kit, rewriting vague slide labels into 5-second action headlines, rotating bespoke slide archetypes with zero overflow, finishing all 5 UI states (`empty`, `loading`, `partial`, `populated`, `error`) with `▸`/`▾` drawers, and verifying the real OOXML/PDF/DOM/CLI output before **`RainMaker` (`Value Val`)** marks value delivered.
 
-**Hipster** puts Slick Sammy inside your AI coding agent across all 8 harnesses.
+**Hipster** puts Slick Sammy inside your AI coding agent across all 9 harnesses.
 
 The full rules and gates live in [`skills/hipster/SKILL.md`](skills/hipster/SKILL.md) and [`AGENTS.md`](AGENTS.md); both files contain the exact same core ruleset.
 
@@ -162,23 +162,23 @@ And enforces the **Three Gates of Hipster** from line one:
 
 ## Skills & Native Subagents
 
-| Skill / Subagent | What it does |
-|---|---|
-| `hipster` | Applies the 4 framing questions, 5-rung Taste & Friction Elimination Ladder, Grounded Candor contract, and 3 gates across websites, apps, **PowerPoint decks (`PPTX`), Word/PDF briefs, and CLIs** ([`skills/hipster/SKILL.md`](skills/hipster/SKILL.md))—turning slop decks and rough UIs into visual masterpieces across `lite`, `full`, `paranoid`, and `off` levels (`samuel` $\leftrightarrow$ `samantha`). |
-| `hipster-ux` | Crafts or audits websites, apps, **PowerPoint presentations (`PPTX`), and Word/PDF documents**—turning slop decks into visual masterpieces via the 5-Second Billboard Test, rotating slide archetypes, local Corporate Brand Kits (`strict`/`flexible`/`off`), reference-driven art direction (zero preset themes), user taste memory with anti-rut rotation, AI-slop elimination, all 5 UI states, inline `▸`/`▾` drawers, and WCAG `a11y` ([`skills/hipster-ux/SKILL.md`](skills/hipster-ux/SKILL.md)), including `--ci` gate mode. |
-| `hipster-dx` | Audits or polishes 1-command onboarding, zero-config CLI ergonomics, actionable human error copy, and README/docs truth parity ([`skills/hipster-dx/SKILL.md`](skills/hipster-dx/SKILL.md)), including `--ci` gate mode. |
-| `hipster-diagram` | Crafts and verifies editorial-grade standalone HTML+SVG diagrams (`--verify-diagram`) with 5-layer paint order, calibrated text-fit budgets, geometric overlap/port/border checks, Brand Kit/Taste binding, and Mermaid/Draw.io/Excalidraw/PlantUML import (`--import-diagram`) ([`skills/hipster-diagram/SKILL.md`](skills/hipster-diagram/SKILL.md)). |
-| `hipster-verify` | Runs deterministic live-glass and deliverable verification (**`PPTX`/`DOCX`/`PDF` brand, placeholder, bullet-wall & OOXML overflow audits**, `new vm.Script()` inline script compilation, Headless Chrome desktop/mobile DOM rendering, desktop CDP probe, and cold-start CLI execution), updates `.hipster.json` `liveProofs`, and emits `[HIPSTER-VERIFIED]` ([`skills/hipster-verify/SKILL.md`](skills/hipster-verify/SKILL.md)). |
-| `hipster-memory` | Inspects, pins, edits, forgets, and resets Hipster's unified `$CREW_CONFIG_DIR` 3-Tier Memory buckets (`preferences`, `insights`, `learned-skills`, `dead-ends`) while enforcing Hard Compliance Compartment Wall isolation and Anti-Memory-Poisoning rules ([`skills/hipster-memory/SKILL.md`](skills/hipster-memory/SKILL.md)). |
-| `hipster-gain` | Local UX/DX, active Brand Kit, Taste Profile & live-glass scoreboard ([`skills/hipster-gain/SKILL.md`](skills/hipster-gain/SKILL.md)): active persona, design invariants, friction removed, `liveProofs`, `PreToolUse` broken-script & brand-drift catches, and active validation stack. |
-| `@hipster` | Native implementation, **slop-deck-to-masterpiece (`PPTX`/`DOCX`/`PDF`)**, and UX/DX craft subagent ([`agents/hipster.md`](agents/hipster.md)) invoked by `RainMaker`, `PropellerHead`, `NeckBeard`, `EdgeLord`, or any lead agent/team. |
-| `@hipster-verifier` | Read-only Live-Glass E2E UX/DX, **Corporate Brand (`PPTX`/`DOCX`/`PDF`/`HTML`) & Script Verifier** subagent ([`agents/hipster-verifier.md`](agents/hipster-verifier.md)) that audits all 3 gates and changes no product source files. |
+| Skill / Subagent | Mode | What it does |
+|---|---|---|
+| `hipster` | `Writer` | Applies the 4 framing questions, 5-rung Taste & Friction Elimination Ladder, Grounded Candor contract, and 3 gates across websites, apps, **PowerPoint decks (`PPTX`), Word/PDF briefs, and CLIs** ([`skills/hipster/SKILL.md`](skills/hipster/SKILL.md))—turning slop decks and rough UIs into visual masterpieces across `lite`, `full`, `paranoid`, and `off` levels (`samuel` ↔ `samantha`). |
+| `hipster-ux` | `Writer` | Crafts or audits websites, apps, **PowerPoint presentations (`PPTX`), and Word/PDF documents**—turning slop decks into visual masterpieces via the 5-Second Billboard Test, rotating slide archetypes, local Corporate Brand Kits (`strict`/`flexible`/`off`), reference-driven art direction (zero preset themes), user taste memory with anti-rut rotation, AI-slop elimination, all 5 UI states, inline `▸`/`▾` drawers, and WCAG `a11y` ([`skills/hipster-ux/SKILL.md`](skills/hipster-ux/SKILL.md)), including `--ci` gate mode. |
+| `hipster-dx` | `Writer` | Audits or polishes 1-command onboarding, zero-config CLI ergonomics, actionable human error copy, and README/docs truth parity ([`skills/hipster-dx/SKILL.md`](skills/hipster-dx/SKILL.md)), including `--ci` gate mode. |
+| `hipster-diagram` | `Writer` | Crafts and verifies editorial-grade standalone HTML+SVG diagrams (`--verify-diagram`) with 5-layer paint order, calibrated text-fit budgets, geometric overlap/port/border checks, Brand Kit/Taste binding, and Mermaid/Draw.io/Excalidraw/PlantUML import (`--import-diagram`) ([`skills/hipster-diagram/SKILL.md`](skills/hipster-diagram/SKILL.md)). |
+| `hipster-verify` | `Read-Only` | Runs deterministic live-glass and deliverable verification (**`PPTX`/`DOCX`/`PDF` brand, placeholder, bullet-wall & OOXML overflow audits**, `new vm.Script()` inline script compilation, Headless Chrome desktop/mobile DOM rendering, desktop CDP probe, and cold-start CLI execution), updates `.hipster.json` `liveProofs` only (never edits product source), and emits `[HIPSTER-VERIFIED]` ([`skills/hipster-verify/SKILL.md`](skills/hipster-verify/SKILL.md)). |
+| `hipster-memory` | `Memory Manager` | Inspects, pins, edits, forgets, and resets Hipster's unified `$CREW_CONFIG_DIR` 3-Tier Memory buckets (`preferences`, `insights`, `learned-skills`, `dead-ends`) while enforcing Hard Compliance Compartment Wall isolation and Anti-Memory-Poisoning rules ([`skills/hipster-memory/SKILL.md`](skills/hipster-memory/SKILL.md)). |
+| `hipster-gain` | `Read-Only` | Local UX/DX, active Brand Kit, Taste Profile & live-glass scoreboard ([`skills/hipster-gain/SKILL.md`](skills/hipster-gain/SKILL.md)): active persona, design invariants, friction removed, `liveProofs`, `PreToolUse` broken-script & brand-drift catches, and active validation stack. |
+| `@hipster` | `Writer` | Native implementation, **slop-deck-to-masterpiece (`PPTX`/`DOCX`/`PDF`)**, and UX/DX craft subagent ([`agents/hipster.md`](agents/hipster.md)) invoked by `RainMaker`, `PropellerHead`, `NeckBeard`, `EdgeLord`, or any lead agent/team. |
+| `@hipster-verifier` | `Read-Only` | Read-only Live-Glass E2E UX/DX, **Corporate Brand (`PPTX`/`DOCX`/`PDF`/`HTML`) & Script Verifier** subagent ([`agents/hipster-verifier.md`](agents/hipster-verifier.md)) that audits all 3 gates and changes no product source files. |
 
 ---
 
 ## Single-Owner UX/DX & Live-Glass Store (`.hipster.json`), Censorship & Sharing
 
-`Hipster` is the **sole writer** of [`.hipster.json`](.hipster.json), storing the project's active persona (`samuel` | `samantha`), `activeFlow`, `glassStatus`, `designInvariants`, `frictionRemoved`, and `liveProofs`:
+`Hipster` is the **sole writer** of [`.hipster.json`](.hipster.json), storing `shared`, the active `persona` (`samuel` | `samantha`), `activeFlow`, `glassStatus`, optional `brand`/`brandMode` (`strict` | `flexible` | `off`), `designInvariants`, `frictionRemoved`, and `liveProofs`. By **Standalone Standby Default** ([`hooks/activation.js`](hooks/activation.js)), Hipster emits **0 bytes** on `SessionStart` and ordinary prompts with zero guard interference until activated for a single turn via `/hipster <prompt>` one-shot, enabled for the session via `/hipster on|enable|lite|full|paranoid` or `/crew on`, or opted in via environment variables (`CREW_ACTIVE_PERSONA=hipster`, `CREW_SOLO_PERSONA=hipster`, `CREW_ENABLED=1`, `CREW_EAGER_LOAD=1`, or `HIPSTER_LEVEL`).
 
 ```json
 {
@@ -186,6 +186,8 @@ And enforces the **Three Gates of Hipster** from line one:
   "persona": "samuel",
   "activeFlow": "5-second hierarchy + 5 interaction states + live-glass vm.Script gate",
   "glassStatus": "verified-vm-script",
+  "brand": "",
+  "brandMode": "off",
   "designInvariants": [
     "Primary insight and next action are unmistakable within 5 seconds on cold start",
     "Every truncated table cell or preview provides hover tooltip and 1-click inline expansion (▸/▾)",
@@ -198,9 +200,10 @@ And enforces the **Three Gates of Hipster** from line one:
   ],
   "liveProofs": [
     {
-      "flow": "Hipster 8-harness portable test suite + vm.Script inline script compiler + dry-run installer",
+      "flow": "Hipster 9-harness portable test suite + vm.Script inline script compiler + dry-run installer",
       "surface": "vm.Script + cli",
-      "status": "passed"
+      "status": "passed",
+      "exitCode": 0
     }
   ]
 }
@@ -212,31 +215,28 @@ And enforces the **Three Gates of Hipster** from line one:
 - **Strict automatic censorship:** Both [`hooks/glass.js`](hooks/glass.js) and [`hooks/guard.js`](hooks/guard.js) censor `.hipster.json` and `.rainmaker-inbox.jsonl`, stripping and blocking any secrets, URLs (`http://`, `https://`), internal hostnames, IPv4/IPv6 addresses, emails, or absolute local filesystem paths.
 - **`PreToolUse` Live-Glass Inline `<script>` Gate:** Whenever `Write`, `Edit`, or `MultiEdit` targets an `.html`/`.htm` file containing inline `<script>` tags, [`hooks/guard.js`](hooks/guard.js) automatically compiles every script block with `verifyHtmlInlineScripts()` (`new vm.Script()`) and denies the write with the exact HTML line number if a syntax error or unescaped newline is present.
 - **Disable sharing (`/hipster share off`):** Moves `.hipster.json` to `~/.config/hipster/projects/<repo>-<hash>.json`, removes `.hipster.json` from the working tree (`git rm --cached`), and adds `.hipster.json` to `.git/info/exclude`.
-- **Interactive Commands:**
-  - `/hipster [lite|full|paranoid|off]` (or `/sammy`, `$hipster`, `@hipster`, `"stop hipster"`) — Switch rigor level for the active session.
-  - `/hipster persona samuel` / `/hipster persona samantha` — Switch active persona in `.hipster.json` and automatically sync `assets/hero.png`, `assets/logo.png`, `assets/logo-dark.png`, `assets/badge.svg`, `assets/badge-dark.svg`, `assets/seal.svg`, `assets/seal-dark.svg`, and `favicon.ico` to Samuel (Option A) or Samantha (Option C).
-  - `/hipster brand` — Inspect active workspace brand binding (`strict` | `flexible` | `off`) and locally stored brand kits (`~/.config/hipster/brands/`).
-  - `/hipster brand ingest <pdf|url|folder> [--name <slug>]` — Zero-dependency brand extraction from local folders (`.pptx`/`.potx`/`.docx`/`.dotx` OOXML, CSS/JSON tokens, logos), local PDFs, or SSRF-guarded public URLs; saves locally (`0o600`) and binds to workspace with `strict` adherence by default.
-  - `/hipster brand use <slug>` / `/hipster brand mode <strict|flexible|off>` / `/hipster brand set <field> <value>` / `/hipster brand verify <file.pptx|file.docx|file.pdf|file.html>` / `/hipster brand unbind` — Manage corporate brand binding, adjust adherence strictness, refine tokens, and deterministically audit deliverables.
-  - `/hipster taste` (or `node hooks/glass.js --taste`) — View your local cross-project stylistic taste profile (`~/.config/hipster/taste-profile.json`) and anti-rut rotation status.
-  - `/hipster taste like <cue>` / `/hipster taste avoid <cue>` / `/hipster taste ref <cue>` — Save stylistic inclinations, hard avoids, or structural reference cues over time.
-  - `/hipster taste record <direction> [| surface=website|app | motif=<tag> | polarity=light|dark|adaptive|chromatic | type=<pairing>]` — Record a chosen direction to power automatic anti-rut rotation (`/hipster taste reset` clears local taste history).
-  - `/hipster verify [path]` — Compile all inline `<script>` blocks across tracked HTML files via `new vm.Script()` and record a `liveProof`.
-  - `/hipster verify --dom <file.html|url>` — Render live desktop DOM (`1440x900`) in Headless Chrome and trap uncaught runtime console errors.
-  - `/hipster verify --mobile <file.html|url>` — Render live mobile viewport (`390x844` iPhone 15 Pro) in Headless Chrome and audit `<meta name="viewport">` and `<img>` `alt` accessibility.
+- **Interactive Commands** ([`hooks/prompt.js`](hooks/prompt.js) & [`hooks/activation.js`](hooks/activation.js)):
+  - `/hipster [on|enable|off|disable|status|lite|full|paranoid|ultra]` (also `/sammy`, `/samuel`, `/samantha`, `$hipster`, `@hipster`, plain-text `"stop hipster"` / `"stop sammy"`, and one-shot `/hipster <prompt>` for single-turn activation) — Activate, inspect status, or switch rigor level for the active session.
+  - `/crew [on|enable|start|off|disable|stop|status|lite|full|paranoid|ultra]` — Enable or disable the entire Crew Universe for the session (lazy relevance-gated hydration per prompt).
+  - `/hipster persona samuel` / `/hipster persona samantha` — Switch active persona in `.hipster.json` and automatically sync `assets/hero.png`, `logo*.png`, `badge*.{png,svg}`, `seal*.{png,svg}`, `favicon.ico`, and `assets/favicon.ico` to Samuel or Samantha.
+  - `/hipster diagram [types|verify <file>|import <file>|<prompt>]` (and `/hipster-diagram`) — List diagram types, verify `data-hipster-diagram` HTML+SVG geometry & 5-layer paint budgets, import Mermaid/Draw.io/Excalidraw/PlantUML sources, or craft an editorial diagram.
+  - `/hipster memory [inspect [bucket]|pin <id>|unpin <id>|edit <id> <text>|forget <id>|reset [bucket] [--keep-pinned]]` (and `/hipster-memory`) — Inspect and manage Hipster's `$CREW_CONFIG_DIR` 3-Tier Memory (`preferences`, `insights`, `learned-skills`, `dead-ends`).
+  - `/hipster brand [show|list|ingest <src> [--name <slug>]|use <slug>|mode <strict|flexible|off>|set <field> <val>|verify <file>|unbind]` — Inspect, ingest (local `.pptx`/`.potx`/`.docx`/`.dotx`/CSS/JSON/logos folder, brand PDF, or SSRF-guarded public URL into `~/.config/hipster/brands/`), bind (`strict` default), refine tokens, and audit deliverables.
+  - `/hipster taste [show|like|unlike|avoid|unavoid|ref|unref|record|reset]` (or `node hooks/glass.js --taste`) — Manage your local cross-project stylistic taste profile (`~/.config/hipster/taste-profile.json`) and anti-rut rotation (`record <direction> [| surface=website|app | motif=<tag> | polarity=light|dark|adaptive|chromatic | type=<pairing>]`).
+  - `/hipster verify [path | <file.pptx|.docx|.pdf> | --dom [target] | --mobile [target]]` (and `/hipster-verify`) — Compile HTML inline `<script>` blocks via `new vm.Script()`, audit `PPTX`/`DOCX`/`PDF` deliverables against the active Brand Kit, or render live desktop (`1440x900`) / mobile (`390x844`) DOMs in Headless Chrome and record `liveProofs`.
   - `/hipster tooling` (or `node hooks/glass.js --tooling`) — Inspect detected Browser, Mobile, and Desktop live-glass validation tools.
   - `/hipster flow <description>` — Update `activeFlow` in `.hipster.json`.
   - `/hipster invariant <rule>` — Append a persistent UX/DX design invariant to `.hipster.json`.
   - `/hipster friction <summary>` — Record removed UX/DX friction in `.hipster.json`.
   - `/hipster share on` / `/hipster share off` — Toggle Git sharing of `.hipster.json`.
-  - `/hipster crew` — Display active 5-Character Crew status across sibling stores.
-  - `/hipster gain` (or `/hipster-gain` / `node hooks/glass.js --gain`) — Display the local UX/DX & Live-Glass Scoreboard.
+  - `/hipster crew` — Display active Crew Universe status across sibling stores.
+  - `/hipster gain` (or `/hipster stats`, `/hipster-gain`, `node hooks/glass.js --gain`) — Display the local UX/DX & Live-Glass Scoreboard.
 
 ---
 
-## 5-Character Crew Universe Interop & VIBES Protocol Integration
+## Crew Universe Interop (13 Core Personas + Dynamic Drop-In Discovery) & VIBES Protocol Integration
 
-`Hipster` is one of five standalone, loosely coupled agent plugins in the **5-Character Crew** ([`CREW_PROTOCOL.md`](CREW_PROTOCOL.md)):
+`Hipster` is part of the **Crew Universe** ([`CREW_PROTOCOL.md`](CREW_PROTOCOL.md))—13 core standalone, loosely coupled persona plugins plus dynamic drop-in discovery via `$CREW_CONFIG_DIR/registry/personas/*.json`—anchored by the 5-character core build squad:
 
 1. 🎯 **`RainMaker` (`Value Val` — Valentino / Valentina):** Product Management, Market Analysis, Scope Cutline & Value Gatekeeper (`.rainmaker.json` + `.rainmaker-inbox.jsonl`)
 2. 🧢 **`PropellerHead` (`Decomp Danny` — Danny / Dani):** Forward Systems/Feature Decomposition, Pre-Mortems & Reverse IR / Post-Mortem Forensics (`.propellerhead.json`)
@@ -244,9 +244,9 @@ And enforces the **Three Gates of Hipster** from line one:
 4. 🎨 **`Hipster` (`Slick Sammy` — Samuel / Samantha):** Human Experience (UX/DX), Multi-Theme Design Taste, Visual Polish & Live-Glass E2E Verifier (`.hipster.json`)
 5. 🧨 **`EdgeLord` (`Ruckus Ronnie` — Ron / Ronica):** Adversarial Red-Team, Hostile Fuzzing, Concurrency Chaos & Boundary-Escape Breaker (`.edgelord.json`)
 
-When peer stores exist in a workspace, [`hooks/session-start.js`](hooks/session-start.js) and [`hooks/subagent-start.js`](hooks/subagent-start.js) automatically inject a compact `Crew Peers [active]` summary so Slick Sammy obeys Value Val's `activeOutcome` and `cutline`, Decomp Danny's `invariants`, and Ashy Larry's `load` target. Out-of-scope UX/DX friction discovered during verification is appended to `.rainmaker-inbox.jsonl` via `appendCrewInboxProposal()`, and completed tasks emit the deterministic wire handoff envelope:
+When peer stores or multi-plugin ensembles exist in a workspace, [`hooks/ensemble.js`](hooks/ensemble.js), [`hooks/session-start.js`](hooks/session-start.js), and [`hooks/subagent-start.js`](hooks/subagent-start.js) coordinate via elected-leader lazy hydration (hydrating each persona once on prompt domain match) and inject a compact `Crew Peers [active]` summary so Slick Sammy obeys Value Val's `activeOutcome` and `cutline`, Decomp Danny's `invariants`, and Ashy Larry's `load` target. Out-of-scope UX/DX friction discovered during verification is appended to `.rainmaker-inbox.jsonl` via `appendCrewInboxProposal()`, and completed tasks emit the deterministic wire handoff envelope:
 
-```text
+````text
 [HIPSTER-VERIFIED id=VAL-01 surface=dashboard.html+cli port=CREW_PORT_BASE round=1/3 verifier_family=cross-family status=PASS]
 Verified 2-realm topology switcher pills display live file counts across adaptive light and dark polarity tokens, inter-module flow summary renders cleanly in #topo-summary, and inline script compiles with zero syntax errors.
 
@@ -260,7 +260,7 @@ Glass/CLI proof:
 ```text
 {"valid":true,"filesChecked":1,"scriptsChecked":1,"errors":[]}
 ```
-```
+````
 
 ### VIBES Protocol (`.ai-audit/`) Integration ([itsavibe.ai](https://www.itsavibe.ai))
 
@@ -276,35 +276,49 @@ Glass/CLI proof:
 
 | Host | What it loads |
 |---|---|
-| **Claude Code** | Full plugin: loads [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), the seven skills, native subagents (`@hipster`, `@hipster-verifier`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json) (`SessionStart`, `SubagentStart`, `UserPromptSubmit`, and `PreToolUse` live-glass `<script>` & censorship guard), and [`.mcp.json`](.mcp.json) (`chrome-devtools-mcp`). |
-| **OpenAI Codex** | Full plugin: loads [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json), the seven skills (`$hipster`, `$hipster-ux`, `$hipster-dx`, `$hipster-diagram`, `$hipster-verify`, `$hipster-memory`, `$hipster-gain`), [`hooks/claude-hooks.json`](hooks/claude-hooks.json), and wires `[mcp_servers.chrome-devtools]` into `~/.codex/config.toml`. |
+| **Claude Code** | Full plugin: loads [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json), the seven skills, native subagents (`@hipster`, `@hipster-verifier`), all **5** hooks in [`hooks/claude-hooks.json`](hooks/claude-hooks.json) (`SessionStart`, `SubagentStart`, `UserPromptSubmit`, `PreToolUse`, and `Stop` [`hooks/stop.js`](hooks/stop.js)), and [`.mcp.json`](.mcp.json) (`chrome-devtools-mcp`). |
+| **OpenAI Codex** | Loads [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) (the 7 skills `$hipster`–`$hipster-gain`, with no dead `hooks` key), wires `[mcp_servers.chrome-devtools]` into `$CODEX_HOME/config.toml` (with Chrome keychain-suppression flags `--chrome-arg=--use-mock-keychain` and `--chrome-arg=--password-store=basic`), and runs [`scripts/codex-config.js`](scripts/codex-config.js) to migrate legacy `features.multi_agent` to `[agents].enabled`. |
 | **GitHub Copilot CLI** | Loads [`.github/plugin/plugin.json`](.github/plugin/plugin.json) (the seven skills), [`AGENTS.md`](AGENTS.md) / [`.github/copilot-instructions.md`](.github/copilot-instructions.md), and uses `node hooks/glass.js` for Headless Chrome desktop/mobile CDP & `PPTX`/`DOCX`/`PDF` brand verification. |
-| **Antigravity CLI (`agy`)** | Loads [`plugin.json`](plugin.json) (the seven skills), [`AGENTS.md`](AGENTS.md), and auto-wires `chrome-devtools-mcp` in `~/.gemini/config/mcp_config.json` alongside `chrome-devtools-plugin`. |
+| **Antigravity CLI (`agy`)** | Loads [`plugin.json`](plugin.json) (the seven skills), [`AGENTS.md`](AGENTS.md), and auto-wires `chrome-devtools-mcp` in `~/.gemini/config/mcp_config.json`. Defaults to **1× skills-only mode** (`agents/` moved to `agents.disabled/`, `"agents"` stripped from installed manifests, fenced 1× rule in `~/.gemini/GEMINI.md`); reversible to 4× agents mode via `--antigravity-mode=agents`, `--antigravity-agents`, or `CREW_ANTIGRAVITY_MODE=agents`. |
 | **Gemini CLI** | Loads [`gemini-extension.json`](gemini-extension.json) (`contextFileName: "AGENTS.md"`), discovers `skills/`, and registers `chrome-devtools` in `~/.gemini/settings.json`. |
 | **Grok CLI (`grok`)** | Loads [`.grok-plugin/marketplace.json`](.grok-plugin/marketplace.json) (the seven skills) and runs zero-dependency Headless Chrome desktop/mobile CDP, `PPTX`/`DOCX`/`PDF` brand audits, and `vm.Script` verification via `node hooks/glass.js`. |
 | **Pi (`pi`) & Oh My Pi (`omp`)** | Loads [`pi-extension/index.js`](pi-extension/index.js) via `"pi"` in [`package.json`](package.json) for a live TUI status strip (`● 🎨 hipster: FULL · Samuel · verified-vm-script`), turn-by-turn rule/invariant injection, and `/hipster` & `/sammy` commands. |
 | **OpenCode & Kilo Code** | Loads [`.opencode/plugins/hipster.mjs`](.opencode/plugins/hipster.mjs) to mount the seven skills, auto-register `chrome-devtools` in `cfg.mcp`, and inject active Hipster rules and `.hipster.json` context every turn. |
+| **Cursor** | Loads [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json), [`rules/hipster.mdc`](rules/hipster.mdc), and [`hooks/cursor-hooks.json`](hooks/cursor-hooks.json) routed through [`hooks/cursor-adapter.js`](hooks/cursor-adapter.js); [`scripts/cursor-sync.js`](scripts/cursor-sync.js) mirrors `plugins/hipster`, `skills/`, `agents/`, `rules/`, and `hooks.json` into `$CURSOR_CONFIG_DIR` (default `~/.cursor/`). |
 
 ---
 
 ## Install & Automatic Live-Glass Toolchain Provisioning
 
+See [`INSTALL.md`](./INSTALL.md) for the complete harness matrix, installer flags, and environment variables.
+
 **One-Command Cross-Platform Auto-Installer, Harness Updater & Toolchain Provisioner (macOS, Linux, Windows):**
 
-Run one command to automatically detect and update **every compatible AI coding agent harness** on your machine **and** provision your environment's **Browser, Mobile, and Desktop live-glass validation toolchain** (`vm.Script`, `Headless Chrome CDP`, `chrome-devtools-mcp`, `iOS simctl`, `Android adb`, `Electron loopback CDP`, and native OS accessibility):
+Run `node scripts/install-all.js` (aliases: `npm run sync`, `npm run install:all`, `hipster-sync`) to detect and update **every compatible AI coding agent harness** using fail-closed file copies via [`lib/fs-safe.js`](lib/fs-safe.js) (never symlinks) **and** provision your environment's **Browser, Mobile, and Desktop live-glass validation toolchain** (`vm.Script`, `Headless Chrome CDP`, `chrome-devtools-mcp`, `iOS simctl`, `Android adb`, `Electron loopback CDP`, and native OS accessibility):
 
 ```bash
 node scripts/install-all.js
-# or: npm run sync
+# aliases: npm run sync | npm run install:all | hipster-sync
 # preview detected harnesses & live-glass toolchain without changes:
 node scripts/install-all.js --dry-run
+# target specific harness(es) only (repeatable or comma-separated; alias --harnesses):
+node scripts/install-all.js --harness cursor,claude --json
+# opt in to fast-forward git pull (default is --no-pull; requires clean main branch):
+node scripts/install-all.js --pull
+# Antigravity mode (must use '=' with --antigravity-mode=<skills|agents>, or shorthand flags):
+node scripts/install-all.js --antigravity-mode=skills   # default 1x skills mode
+node scripts/install-all.js --antigravity-agents        # 4x custom-agents mode
 # also provision a local Chrome binary via @puppeteer/browsers if Chrome is not installed:
 node scripts/install-all.js --install-browser
 # configure standalone SlopTimize (`st`) and RustyGraphify graph-navigation tooling modes (`auto` | `enabled` | `disabled`):
 node scripts/install-all.js --sloptimize=auto --graph-nav=auto
 # opt out cleanly from SlopTimize or graph navigation (also respects CREW_SLOPTIMIZE_MODE / CREW_GRAPH_NAVIGATION_MODE / ST_DISABLED=1):
 node scripts/install-all.js --no-sloptimize --no-graph-nav
+# show all flags:
+node scripts/install-all.js --help
 ```
+
+Key environment variables respected across the installer and runtime hooks: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `CREW_CONFIG_DIR`, `CREW_ANTIGRAVITY_MODE`, `XDG_CONFIG_HOME`, `CREW_SLOPTIMIZE_MODE`, `CREW_GRAPH_NAVIGATION_MODE`, and `ST_DISABLED`.
 
 **Claude Code:**
 
@@ -345,7 +359,13 @@ agy plugin install https://github.com/openasocket/Hipster
 gemini extensions install https://github.com/openasocket/Hipster
 ```
 
-**Switch Active Persona & Rebuild Adaptive Light/Dark Brand Assets (`Samuel` $\leftrightarrow$ `Samantha`):**
+**Cursor:**
+
+```bash
+node scripts/install-all.js --harness cursor
+```
+
+**Switch Active Persona & Rebuild Adaptive Light/Dark Brand Assets (`Samuel` ↔ `Samantha`):**
 
 ```bash
 # Promote Samuel (Option A) or Samantha (Option C) across light & dark README badges, seals, hero.png, and favicon.ico:
@@ -357,29 +377,30 @@ uv run --with pillow python3 scripts/build-assets.py --persona samantha
 
 ## Levels
 
-Switch levels anytime with `/hipster`, `/sammy`, `$hipster`, or `@hipster` followed by `lite`, `full`, `paranoid` (or `ultra`), or `off` (or say `"stop hipster"` / `"stop sammy"`).
+By **Standalone Standby Default** ([`hooks/activation.js`](hooks/activation.js)), Hipster emits **0 bytes** and keeps the `PreToolUse` guard off until activated via a one-shot `/hipster <prompt>`, `/hipster on`, `/crew on`, or an environment opt-in (`CREW_ACTIVE_PERSONA=hipster`, `CREW_SOLO_PERSONA=hipster`, `CREW_ENABLED=1`, `CREW_EAGER_LOAD=1`, or `HIPSTER_LEVEL`). Once active, switch levels anytime with `/hipster`, `/sammy`, `$hipster`, or `@hipster` followed by `lite`, `full`, `paranoid` (or `ultra`), or `off` (or say `"stop hipster"` / `"stop sammy"`).
 
-| Level | Model behavior | Guard (`PreToolUse`) |
+| Level | Model behavior | Guard (`PreToolUse` in [`hooks/guard.js`](hooks/guard.js)) |
 |---|---|---|
 | `lite` | Polishes what was asked and names any skipped interaction state or friction shortcut in one line. | Off |
-| `full` (default) | Applies all rules, the 5-rung Taste & Friction Elimination Ladder, and the 3 gates from [`skills/hipster/SKILL.md`](skills/hipster/SKILL.md) and [`AGENTS.md`](AGENTS.md). | Blocks broken inline `<script>` syntax in HTML writes (`new vm.Script()`), uncensored `.hipster.json` / Crew store writes, hardcoded secrets, and `.ai-audit/` VIBES tampering |
-| `paranoid` (alias: `ultra`) | Enforces pixel-perfect visual scrutiny across adaptive light/dark polarity, zero AI slop, strict WCAG AAA contrast/keyboard `a11y`, zero-warning live DOM rendering across desktop (`1440x900`) and mobile (`390x844`), and questions any unrequested UI chrome or CLI flag before writing. | Everything in `full` + blocks literal credential assignments, unsafe shell commands (`curl … \| sh`, `chmod 777`, `--no-verify`), and disabled TLS verification |
+| `full` (default) | Applies all rules, the 5-rung Taste & Friction Elimination Ladder, and the 3 gates from [`skills/hipster/SKILL.md`](skills/hipster/SKILL.md) and [`AGENTS.md`](AGENTS.md). | Blocks broken inline `<script>` syntax (`new vm.Script()`), `data-hipster-diagram` SVG geometry violations, strict Brand Kit drift on full HTML/CSS/SVG writes, uncensored/obfuscated `.hipster.json` and `.rainmaker-inbox.jsonl` writes, `.crew.json` and all sibling persona store writes, `.ai-audit/**` VIBES tampering, Anti-Memory-Poisoning violations on `preferences`/`learned-skills`, hardcoded/literal/obfuscated secrets (`GENERIC_SECRET` & provider tokens), and unsafe shell commands (`UNSAFE_SHELL`: `curl\|sh`, `wget\|sh`, `curl -k`, `chmod 777`, `--no-verify`, TLS-disable env vars) across Claude, Codex `apply_patch`, Grok, and Cursor tools |
+| `paranoid` (alias: `ultra`) | Enforces pixel-perfect visual scrutiny across adaptive light/dark polarity, zero AI slop, strict WCAG AAA contrast/keyboard `a11y`, zero-warning live DOM rendering across desktop (`1440x900`) and mobile (`390x844`), and questions any unrequested UI chrome or CLI flag before writing. | Everything in `full` + blocks disabled TLS verification in code writes (`UNSAFE_CODE`: `verify=False`, `rejectUnauthorized: false`, `InsecureSkipVerify: true`, `NODE_TLS_REJECT_UNAUTHORIZED=0`, `CURLOPT_SSL_VERIFYPEER`) |
 | `off` | Stops applying the rules. | Off |
 
-Default level: `HIPSTER_LEVEL` in the environment, else `defaultLevel` in `~/.config/hipster/config.json`, else `full`. Levels are stored per session in `HIPSTER_STATE_DIR`, so parallel agents working in the same repository never overwrite each other's active level.
+Once active, default level resolves via `HIPSTER_LEVEL` in the environment -> `defaultLevel` in `~/.config/hipster/config.json` -> `full`. Levels are stored per session in `HIPSTER_STATE_DIR`, so parallel agents working in the same repository never overwrite each other's active level.
 
 ---
 
 ## Guard and lifecycle hooks
 
-Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run four zero-dependency Node.js lifecycle hooks:
+Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run **five** zero-dependency Node.js lifecycle hooks (and Cursor runs **four** lifecycle hooks in [`hooks/cursor-hooks.json`](hooks/cursor-hooks.json) routed through [`hooks/cursor-adapter.js`](hooks/cursor-adapter.js) — `sessionStart`, `subagentStart`, `beforeSubmitPrompt`, and `preToolUse`, returning exit code `2` on denial):
 
 | Hook | Script | What it does |
 |---|---|---|
-| `SessionStart` | [`hooks/session-start.js`](hooks/session-start.js) | Injects the active level's ruleset and persona (`Slick Sammy — Samuel / Samantha`) from [`skills/hipster/SKILL.md`](skills/hipster/SKILL.md), `.hipster.json` design invariants & live-glass status, the machine's `Live-Glass Tooling [...]` stack, and active `Crew Peers [active]` summary. |
+| `SessionStart` | [`hooks/session-start.js`](hooks/session-start.js) | Respects Standalone Standby Default (0 bytes until opted in) and Crew ensemble lazy hydration; when active, injects the level's ruleset and persona (`Slick Sammy — Samuel / Samantha`) from [`skills/hipster/SKILL.md`](skills/hipster/SKILL.md), `.hipster.json` design invariants & live-glass status, the machine's `Live-Glass Tooling [...]` stack, and active `Crew Peers [active]` summary. |
 | `SubagentStart` | [`hooks/subagent-start.js`](hooks/subagent-start.js) | Passes the active session's Hipster ruleset, persona, `.hipster.json` design invariants, and Crew peer context to spawned child subagents (`HIPSTER_SUBAGENTS=0` disables this). |
-| `UserPromptSubmit` | [`hooks/prompt.js`](hooks/prompt.js) | Handles `/hipster` and `/sammy` commands: level switching (`lite \| full \| paranoid \| off`), `persona samuel\|samantha`, `brand [ingest\|use\|mode\|set\|verify\|list\|unbind]`, `taste [like\|avoid\|ref\|record\|reset]`, `verify [path\|--dom\|--mobile]`, `tooling`, `flow <text>`, `invariant <rule>`, `friction <text>`, `share on\|off`, `crew`, and `gain`. |
-| `PreToolUse` | [`hooks/guard.js`](hooks/guard.js) | Inspects `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, and `Bash` calls before execution (`HIPSTER_GUARD=0` disables this). Compiles every inline `<script>` block in HTML writes via `verifyHtmlInlineScripts()` (`new vm.Script()`) and denies broken client JavaScript with the exact line number; enforces `< 5ms` strict Brand Kit adherence on full HTML/CSS/SVG writes when `brandMode === "strict"`; enforces strict key allowlist & censorship on `.hipster.json` and sibling Crew stores; blocks hardcoded secrets and `.ai-audit/` VIBES tampering. |
+| `UserPromptSubmit` | [`hooks/prompt.js`](hooks/prompt.js) | Handles `/hipster`, `/sammy`, `/samuel`, `/samantha`, and `/crew` commands: `on\|enable\|off\|disable\|status`, one-shot `/hipster <prompt>`, level switching (`lite \| full \| paranoid \| ultra \| off`), `persona samuel\|samantha`, `diagram [types\|verify\|import\|<prompt>]`, `memory [inspect\|pin\|unpin\|edit\|forget\|reset]`, `brand [show\|list\|ingest\|use\|mode\|set\|verify\|unbind]`, `taste [show\|like\|unlike\|avoid\|unavoid\|ref\|unref\|record\|reset]`, `verify [path\|<file>\|--dom\|--mobile]`, `tooling`, `flow <text>`, `invariant <rule>`, `friction <text>`, `share on\|off`, `crew`, and `gain` (`stats`). |
+| `PreToolUse` | [`hooks/guard.js`](hooks/guard.js) | Inspects `Write`, `Edit`, `MultiEdit`, `NotebookEdit`, `Bash`, Codex `apply_patch`, Grok, and Cursor file/shell tools (`HIPSTER_GUARD=0` disables this). Compiles HTML inline `<script>` blocks via `new vm.Script()`, checks `data-hipster-diagram` SVG geometry, enforces strict Brand Kit adherence on full HTML/CSS/SVG writes, protects `.hipster.json` censorship, `.crew.json`, sibling Crew stores, `.ai-audit/**`, and `$CREW_CONFIG_DIR` `preferences`/`learned-skills` (Anti-Memory-Poisoning), and blocks secrets, unsafe shell commands, and (`paranoid`) disabled TLS verification in code. |
+| `Stop` | [`hooks/stop.js`](hooks/stop.js) | Prevents passive UI/web edits from finishing with zero live-glass verification (`chrome-devtools` MCP, `hipster-verifier`, `hooks/glass.js`, or `[HIPSTER-VERIFIED]`) when level is `full` or `paranoid`; disabled via `HIPSTER_STOP_GATE=0` and never loops once `stop_hook_active` is true. |
 
 ---
 
@@ -468,17 +489,52 @@ Because `text.slice(0, 60) + '...'` in a forensic table, log viewer, or CLI repo
 
 ---
 
-## Tests
+## Verification, Testing & Safety Guarantees
 
 ```bash
 npm test
+# runs node --test test/*.test.js (72 tests across 14 test files, Node >= 18, zero external npm runtime dependencies)
+
+npm pack --dry-run --json
+# verifies package.json allowlist & packaging hygiene
 ```
 
-Zero external runtime dependencies. Node 18 or later.
+- **Standalone CLI tools:**
+  - `node hooks/glass.js --verify|--verify-dom|--verify-mobile|--verify-desktop|--verify-brand|--verify-diagram|--import-diagram|--diagram-types|--tooling|--taste|--gain`
+  - `node hooks/brand.js [--list | --ingest <src> [--name <slug>] | --verify <file> [--brand <slug>] [--mode <strict|flexible|off>]]`
+  - `node hooks/memory.js [inspect [bucket]|pin <id>|unpin <id>|edit <id> <text>|forget <id>|reset [bucket] [--keep-pinned]]`
+- **CI matrix:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `npm test` and `npm pack --dry-run` across `ubuntu-latest`, `macos-latest`, and `windows-latest` on Node 22 with read-only `permissions: contents: read`.
+- **Code-enforced safety invariants:**
+  - Fail-closed symlink rejection across installer, stores, and config writes ([`lib/fs-safe.js`](lib/fs-safe.js)).
+  - Multi-view obfuscation censorship (`stripInvisibleChars`, `normalizeUnicode`, `decodeJsonEscapes`, `decodeUrlPercent`) on `.hipster.json` and `.rainmaker-inbox.jsonl`.
+  - SSRF IP/DNS pinning, zip-slip path containment, XXE entity blocking, and zip-bomb decompression limits in [`hooks/brand.js`](hooks/brand.js).
+  - `CREW_PORT_BASE` 20-port worktree slot isolation (`CREW_PORT_BASE` .. `CREW_PORT_BASE + 19`).
+  - Chrome mock-keychain suppression (`--use-mock-keychain`, `--password-store=basic`) on MCP and Headless CDP launches.
+  - VIBES `.ai-audit/**` immutability, single-owner store protection (`.crew.json` & all sibling persona stores), and Anti-Memory-Poisoning guards on untrusted payloads.
 
-## License
+---
 
-[MIT](LICENSE).
+## Crew Interface & Brand Assets
+
+| Asset | Light Polarity | Dark Polarity | Format & Dimensions |
+|---|---|---|---|
+| **Logo (Samuel / default)** | [`assets/logo.png`](assets/logo.png) | [`assets/logo-dark.png`](assets/logo-dark.png) | `1107×1107` PNG (displayed at `220px`) |
+| **Logo (Samantha)** | [`assets/logo-samantha.png`](assets/logo-samantha.png) | [`assets/logo-samantha-dark.png`](assets/logo-samantha-dark.png) | `1022×1022` PNG |
+| **Hero (Dual Portrait)** | [`assets/hero-dual.png`](assets/hero-dual.png) | — *(single polarity, no dark variant)* | `1080×520` PNG (displayed at `880px`) |
+| **Hero (Single Portraits)** | [`assets/hero.png`](assets/hero.png) / [`assets/hero-samuel.png`](assets/hero-samuel.png) (`1107×1107`), [`assets/hero-samantha.png`](assets/hero-samantha.png) (`1022×1022`) | — | PNG |
+| **Pill Badge** | [`assets/badge.png`](assets/badge.png) / [`assets/badge.svg`](assets/badge.svg) | [`assets/badge-dark.png`](assets/badge-dark.png) / [`assets/badge-dark.svg`](assets/badge-dark.svg) | `912×56` PNG (`2× Retina` of `456×28` SVG; plus `-samuel` & `-samantha` variants) |
+| **Verification Seal** | [`assets/seal.png`](assets/seal.png) / [`assets/seal.svg`](assets/seal.svg) | [`assets/seal-dark.png`](assets/seal-dark.png) / [`assets/seal-dark.svg`](assets/seal-dark.svg) | `660×316` PNG (`1.74× HiDPI` of `380×182` SVG; plus `-samuel` & `-samantha` variants) |
+| **Icons & Favicons** | [`favicon.ico`](favicon.ico), [`assets/favicon.ico`](assets/favicon.ico), [`assets/icons/apple-touch-icon.png`](assets/icons/apple-touch-icon.png) (`180×180`), [`assets/icons/icon-192.png`](assets/icons/icon-192.png) (`192×192`), [`assets/icons/icon-512.png`](assets/icons/icon-512.png) (`512×512`), [`assets/icons/icon-1024.png`](assets/icons/icon-1024.png) (`1024×1024`), [`assets/icons/hipster.icns`](assets/icons/hipster.icns) | — | ICO / PNG / ICNS |
+
+Rebuild assets or switch promoted persona/icon style with:
+
+```bash
+uv run --with pillow python3 scripts/build-assets.py --persona samuel|samantha [--icon 1|2|3]
+```
+
+## License & Crew Universe
+
+[MIT](./LICENSE) · [The Crew Universe](https://thecrewis.here)
 
 ---
 

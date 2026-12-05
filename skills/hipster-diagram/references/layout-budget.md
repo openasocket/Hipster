@@ -1,6 +1,8 @@
 # Complexity Budgets & Calibrated Text-Fit Widths
 
-## 1. Per-Type Complexity Ceilings
+## 1. Per-Type Complexity Ceilings (Design Targets)
+
+The per-type rows below are design targets; `hooks/diagram.js` enforces a global automated ceiling of `<= 9` nodes and `<= 12` connectors (emitting a `complexity-budget` warning when exceeded unless `data-budget-override` is set).
 
 | Diagram Type | Max Nodes | Max Edges | Structural Ceiling | Split Strategy When Exceeded |
 |---|---:|---:|---|---|
@@ -24,4 +26,4 @@ Never eyeball box widths—size node boxes and `<tspan>` line wraps using the de
 - **Proportional sans (`node-name`, titles):** `0.60em` per character (`fontSize * 0.60 * chars`)
 - **Monospace (`sublabel`, ports, IDs, code):** `0.62em` per character (`fontSize * 0.62 * chars`)
 - **CJK / wide / fullwidth glyphs:** `1.00em` per character
-- **Minimum horizontal box padding:** Keep at least `16px` (`8px` left + `8px` right) beyond the longest line inside any box.
+- **Minimum horizontal box padding:** Keep an authoring target of at least `16px` (`8px` left + `8px` right) beyond the longest line inside any box (`hooks/diagram.js` raises `text-box-overflow` when estimated text exceeds enclosing box bounds by `> 0.3em`).

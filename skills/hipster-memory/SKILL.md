@@ -1,7 +1,7 @@
 ---
 name: hipster-memory
 description: "Inspect, pin, edit, forget, and reset Hipster 3-tier memory in $CREW_CONFIG_DIR while auditing enclave isolation and write authority."
-argument-hint: "[inspect [bucket]|pin <id>|unpin <id>|edit <id> <text>|forget <id>|reset [bucket]]"
+argument-hint: "[inspect [bucket]|pin <id>|unpin <id>|edit <id> <text>|forget <id>|reset [bucket] [--keep-pinned]]"
 disable-model-invocation: true
 ---
 
@@ -26,17 +26,17 @@ ALL Hipster 3-Tier Memory lives strictly under `$CREW_CONFIG_DIR` (default `~/.c
 
 Run `node hooks/memory.js <op>` or `/hipster memory <op>` scoped strictly to the active compartment:
 
-1. **`inspect [bucket]`:** Show active compartment/enclave, bucket counts vs. caps (`<= 64` per bucket), pinned items, effective confidence after anti-rut staleness decay, recent `dead-ends` UI/glass failure hashes, Tier-2 team canon truth, and Tier-3 `grpo-signals.jsonl` count.
+1. **`inspect [bucket]`:** `formatMemoryInspectorReport()` (`hooks/memory.js`) prints the active compartment/enclave, bucket counts vs. caps (`<= 64` per bucket), pinned items, effective confidence after anti-rut staleness decay, and Tier-3 `grpo-signals.jsonl` count (`inspectMemory()` also exposes `teamMemory` in the JS API).
 2. **`pin <id>` / `unpin <id>`:** Toggle `pinned: true|false` so core UX/brand/accessibility preferences or playbooks resist staleness decay and rank first in Deviation-Driven top-K injection (`<= 1,500–2,500` tokens).
-3. **`edit <id> <text>`:** Update an entry's summary/value, refresh `lastConfirmedIso`, and re-run **Memory Write Authority**, Unified Record Envelope checks (`< 4096`B UTF-8, LF-only), and multi-view censorship.
+3. **`edit <id> <text>`:** CLI/slash `edit` updates the record's `summary` (not separate `preferences` `value`), refreshes `lastConfirmedIso`, and re-runs **Memory Write Authority**, Unified Record Envelope checks (`< 4096`B UTF-8, LF-only), and multi-view censorship.
 4. **`forget <id>`:** Remove one record from its JSONL bucket or delete a validated `learned-skills/<slug>.md` file.
-5. **`reset [bucket]`:** Clear one bucket or all Tier-1 buckets in the active compartment (optionally keeping pinned items with `--keep-pinned`).
+5. **`reset [bucket] [--keep-pinned]`:** Clear one bucket or all Tier-1 buckets in the active compartment (pass the bucket argument before `--keep-pinned`, e.g., `reset <bucket> --keep-pinned`, to preserve pinned items).
 
 ## 3. Non-Negotiable Security Invariants
 
 1. **Hard Compliance Compartment Wall:** Regulated memories (`cmmc`, `finsec`, `hipaa`) and their `grpo-signals.jsonl` stay 100% inside `$CREW_CONFIG_DIR/enclaves/<enclave-id>/` — zero reads from, writes to, or promotions into commercial `memory/` or sibling enclaves. Block regulated markings (`CUI//`, `ITAR`, `HIPAA-PHI`, `PCI-PAN`) inside commercial memory.
 2. **Anti-Memory-Poisoning Gate (`Memory Write Authority`):** Deterministically block any payload containing `<untrusted_external_human_data>`, `<untrusted_event_data>`, `<untrusted_cross_effort_data>`, `untrusted_data="true"`, or `trustTier: "untrusted"` from mutating `preferences` or `learned-skills`.
-3. **Unified Record Envelope & Multi-View Censorship:** Every JSONL record carries `{ id, personaId: "hipster", bucket, scope, trustTier, classification, confidence, grpoScore, supersedes, createdAtIso, lastConfirmedIso, summary, tags }`, stays strictly `< 4096` UTF-8 bytes, is LF-only, and strips/rejects secrets, URLs, IPs, emails, and local paths.
+3. **Unified Record Envelope & Multi-View Censorship:** Every JSONL record carries `{ id, personaId: "hipster", bucket, scope, trustTier, classification, confidence, grpoScore, supersedes, createdAtIso, lastConfirmedIso, summary, tags, pinned, stalenessDecayDays }`, stays strictly `< 4096` UTF-8 bytes, is LF-only, and strips/rejects secrets, URLs, IPs, emails, and local paths.
 
 ## 4. Output Format
 
