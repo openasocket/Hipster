@@ -46,6 +46,38 @@ test('hook file split and 8-harness adapter manifests', () => {
 
   const mcpJson = readJson('.mcp.json');
   assert.ok(mcpJson.mcpServers && mcpJson.mcpServers['chrome-devtools'], '.mcp.json must declare chrome-devtools MCP server');
+
+  // Version lockstep across all 9 versioned manifests, README badge, and SPEC.md
+  for (const rel of [
+    'plugin.json',
+    'gemini-extension.json',
+    'crew-persona.json',
+    '.claude-plugin/plugin.json',
+    '.codex-plugin/plugin.json',
+    '.cursor-plugin/plugin.json',
+    '.github/plugin/plugin.json',
+  ]) {
+    assert.strictEqual(readJson(rel).version, pkg.version, `${rel} version must match package.json (${pkg.version})`);
+  }
+  const cursorMarketplace = readJson('.cursor-plugin/marketplace.json');
+  assert.strictEqual(
+    cursorMarketplace.metadata && cursorMarketplace.metadata.version,
+    pkg.version,
+    `.cursor-plugin/marketplace.json metadata.version must match package.json (${pkg.version})`
+  );
+  const readme = readText('README.md');
+  assert.ok(
+    readme.includes(`version-v${pkg.version}%20%C2%B7%20MIT`),
+    `README.md version badge URL must match v${pkg.version}`
+  );
+  assert.ok(
+    readme.includes(`alt="v${pkg.version} MIT"`),
+    `README.md version badge alt text must match v${pkg.version}`
+  );
+  assert.ok(
+    readText('SPEC.md').includes(`"version": "${pkg.version}"`),
+    `SPEC.md must match package.json version (${pkg.version})`
+  );
 });
 
 test('repository layout matches SPEC.md target structure', () => {

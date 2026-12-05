@@ -358,8 +358,9 @@ test('Class 1 & 6: Fresh-install config creation and per-harness error isolation
     assert.strictEqual(fs.existsSync(path.join(crewDir, 'registry', 'personas', 'hipster.json')), true);
 
     // Direct syncCursorHarness throws fail-closed on corrupt hooks.json
+    const currentPkgVersion = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
     assert.throws(
-      () => syncCursorHarness({ rootDir: path.join(__dirname, '..'), pluginId: 'hipster', version: '0.2.15', env, home: tmpHome }),
+      () => syncCursorHarness({ rootDir: path.join(__dirname, '..'), pluginId: 'hipster', version: currentPkgVersion, env, home: tmpHome }),
       SyntaxError
     );
 
@@ -389,6 +390,8 @@ test('Class 7: safeAutoPull refuses non-main branch, dirty tree, and missing ori
   const tmpRepo = makeTmpDir('hp-git-pull-');
   const gitEnv = {
     ...process.env,
+    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Test',
     GIT_AUTHOR_EMAIL: 'test@example.com',
     GIT_COMMITTER_NAME: 'Test',
@@ -404,7 +407,7 @@ test('Class 7: safeAutoPull refuses non-main branch, dirty tree, and missing ori
     git(['init', '-b', 'feature-branch']);
     fs.writeFileSync(path.join(tmpRepo, 'README.md'), 'hi\n', 'utf8');
     git(['add', 'README.md']);
-    git(['commit', '-m', 'init']);
+    git(['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', 'commit', '-m', 'init']);
 
     // 1. Refuses non-main branch
     assert.throws(() => safeAutoPull({ repoDir: tmpRepo, env: process.env }), /expected "main"/);
