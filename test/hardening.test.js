@@ -359,7 +359,7 @@ test('Class 1 & 6: Fresh-install config creation and per-harness error isolation
 
     // Direct syncCursorHarness throws fail-closed on corrupt hooks.json
     assert.throws(
-      () => syncCursorHarness({ rootDir: path.join(__dirname, '..'), pluginId: 'hipster', version: '0.2.12', env, home: tmpHome }),
+      () => syncCursorHarness({ rootDir: path.join(__dirname, '..'), pluginId: 'hipster', version: '0.2.13', env, home: tmpHome }),
       SyntaxError
     );
 

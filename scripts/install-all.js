@@ -1049,6 +1049,16 @@ function syncAntigravity(binPath, home, version, opts) {
   )) {
     actions.push('registered chrome-devtools in mcp_config.json');
   }
+  const agyAltMcpCfgPath = path.join(home, '.gemini', 'antigravity', 'mcp_config.json');
+  if (ensureJsonMcpServer(
+    agyAltMcpCfgPath,
+    'chrome-devtools',
+    { command: 'npx', args: [...CHROME_DEVTOOLS_MCP_ARGS] },
+    home,
+    { createIfMissing: false }
+  )) {
+    actions.push('upgraded chrome-devtools in antigravity/mcp_config.json');
+  }
   return { id: 'antigravity', harness: HARNESS_LABELS.antigravity, detected: true, binary: binPath || agyPluginDir, action: actions.join(' · ') };
 }
 

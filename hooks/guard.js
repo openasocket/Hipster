@@ -690,6 +690,111 @@ function findUnsafe(text, list) {
   return null;
 }
 
+const MCP_CONFIG_PATH_RE = /(?:^|\/)(?:\.mcp\.json|mcp_config\.json|mcp\.json|opencode\.json|settings\.json|config\.toml)$/i;
+const CHROME_BIN_NAMES = new Set([
+  'google chrome',
+  'google-chrome',
+  'google-chrome-stable',
+  'chromium',
+  'chromium-browser',
+  'chrome',
+  'chrome.exe',
+  'msedge',
+  'msedge.exe',
+  'microsoft edge',
+  'brave browser',
+  'brave-browser',
+]);
+const CHROME_AUTOMATION_FLAG_RE = /^--(?:headless(?:=.*)?|dump-dom|print-to-pdf(?:=.*)?|remote-debugging-port(?:=.*)?)$/i;
+const SHELL_WRAPPER_CMDS = new Set(['sudo', 'env', 'command', 'nohup', 'exec', 'st']);
+const MCP_LAUNCHER_CMDS = new Set(['npx', 'bunx', 'pnpm', 'pnpx', 'yarn']);
+
+function hasChromeArgFlag(tokens, flagName) {
+  const inlineRe = new RegExp(`^--(?:chrome-arg|chromeArg)=${escapeRegex(flagName)}$`, 'i');
+  const flagRe = new RegExp(`^${escapeRegex(flagName)}$`, 'i');
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = String(tokens[i] || '');
+    if (inlineRe.test(tok)) return true;
+    if (/^--(?:chrome-arg|chromeArg)$/i.test(tok) && i + 1 < tokens.length && flagRe.test(String(tokens[i + 1] || ''))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findChromeKeychainLeak(tool, input) {
+  const text = String(payload(tool, input) || '');
+  if (!text) return null;
+
+  if (isShellTool(tool)) {
+    for (const seg of splitShellSegments(text)) {
+      const tokens = tokenizeShell(seg);
+      if (!tokens.length) continue;
+      let idx = 0;
+      while (idx < tokens.length) {
+        const tk = tokens[idx];
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tk)) {
+          idx += 1;
+          continue;
+        }
+        const wrapper = path.posix.basename(tk.replace(/\\/g, '/')).toLowerCase();
+        if (SHELL_WRAPPER_CMDS.has(wrapper)) {
+          idx += 1;
+          while (idx < tokens.length && tokens[idx].startsWith('-')) idx += 1;
+          continue;
+        }
+        break;
+      }
+      if (idx >= tokens.length) continue;
+
+      const cmd = tokens[idx];
+      const cmdBase = path.posix.basename(String(cmd || '').replace(/\\/g, '/')).toLowerCase();
+      const rest = tokens.slice(idx + 1);
+
+      if (CHROME_BIN_NAMES.has(cmdBase) && rest.some((a) => CHROME_AUTOMATION_FLAG_RE.test(a))) {
+        const missing = [];
+        if (!rest.some((a) => /^--use-mock-keychain$/i.test(a))) missing.push('--use-mock-keychain');
+        if (!rest.some((a) => /^--password-store=basic$/i.test(a))) missing.push('--password-store=basic');
+        if (missing.length > 0) {
+          return { kind: 'headless-chrome-cli', missing, where: 'this command', line: 1 };
+        }
+      }
+
+      if (
+        cmdBase === 'chrome-devtools-mcp' ||
+        (MCP_LAUNCHER_CMDS.has(cmdBase) && rest.some((a) => /(?:^|\/)chrome-devtools-mcp(?:@[^\s]+)?$/i.test(a)))
+      ) {
+        const missing = [];
+        if (!hasChromeArgFlag(rest, '--use-mock-keychain')) missing.push('--chrome-arg=--use-mock-keychain');
+        if (!hasChromeArgFlag(rest, '--password-store=basic')) missing.push('--chrome-arg=--password-store=basic');
+        if (missing.length > 0) {
+          return { kind: 'chrome-devtools-mcp-cli', missing, where: 'this command', line: 1 };
+        }
+      }
+    }
+    return null;
+  }
+
+  if (isFullWriteTool(tool)) {
+    const filePaths = extractFilePaths(tool, input);
+    const mcpTarget = filePaths.find((p) => MCP_CONFIG_PATH_RE.test(normalizePosix(p)));
+    if (mcpTarget && /chrome-devtools-mcp(?:@[^\s"']+)?/i.test(text)) {
+      const missing = [];
+      if (!/--(?:chrome-arg|chromeArg)=--use-mock-keychain\b/i.test(text)) {
+        missing.push('--chrome-arg=--use-mock-keychain');
+      }
+      if (!/--(?:chrome-arg|chromeArg)=--password-store=basic\b/i.test(text)) {
+        missing.push('--chrome-arg=--password-store=basic');
+      }
+      if (missing.length > 0) {
+        return { kind: 'chrome-devtools-mcp-config', missing, where: mcpTarget, line: 1 };
+      }
+    }
+  }
+
+  return null;
+}
+
 function payload(tool, input) {
   const i = input || {};
   switch (normalizeTool(tool)) {
@@ -899,6 +1004,13 @@ function check(tool, input, level, ctx = {}) {
     }
   }
 
+  // 10. macOS Chrome Keychain Suppression Gate on headless/automation Chrome & chrome-devtools-mcp
+  const keychainLeak = findChromeKeychainLeak(tool, input);
+  if (keychainLeak) {
+    return `hipster (chrome-keychain gate) blocked this ${tool}: ${keychainLeak.kind} missing ${keychainLeak.missing.join(' and ')} (${keychainLeak.where}, line ${keychainLeak.line}). ` +
+      `Pass ${keychainLeak.missing.join(' ')} to prevent macOS "Keychain \\"login\\" cannot be found to store \\"Chrome.\\"" dialogs.`;
+  }
+
   return null;
 }
 
@@ -910,6 +1022,7 @@ module.exports = {
   findVibesTamper,
   findSiblingStoreTamper,
   findMemoryPoisoningAttempt,
+  findChromeKeychainLeak,
   extractApplyPatchTargets,
   extractFilePaths,
   extractShellMutatedPaths,
@@ -943,7 +1056,9 @@ if (require.main === module) {
           ? 'diagram-geometry'
           : reason.includes('brand strict gate')
           ? 'brand-drift'
-          : reason.includes('VIBES')
+          : reason.includes('chrome-keychain gate')
+            ? 'chrome-keychain'
+            : reason.includes('VIBES')
             ? 'vibes-tamper'
             : reason.includes('Single-Owner')
               ? 'single-owner'

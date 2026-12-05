@@ -1,6 +1,7 @@
 ---
 name: hipster-gain
 description: "Show local Hipster UX/DX scoreboard: active persona, brand kit, taste anti-rut status, friction removed, live proofs, and guard stats."
+argument-hint: "[project-dir]"
 disable-model-invocation: true
 ---
 
