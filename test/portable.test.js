@@ -259,3 +259,46 @@ test('shared description pitch across manifests, README, and zero local paths', 
   const lib = readText('hooks/lib.js');
   assert.ok(lib.includes('Switch with /hipster, /sammy, $hipster, or @hipster, then lite, full, paranoid, or off.'));
 });
+
+test('fleet-wide commit trailer, structured commit body, and explicit release notes policy across instruction files', () => {
+  const requiredTokens = [
+    'Crew: Hipster',
+    'plan.gitTrailer',
+    'CREW_GIT_TRAILERS=0',
+    '"gitTrailers": false',
+    "## What's Changed",
+    '**Full Changelog**',
+    '--generate-notes',
+  ];
+  for (const rel of [
+    'AGENTS.md',
+    'skills/hipster/SKILL.md',
+    'agents/hipster.md',
+    'rules/hipster.mdc',
+    '.github/copilot-instructions.md',
+    'CREW_PROTOCOL.md',
+  ]) {
+    const content = readText(rel);
+    for (const token of requiredTokens) {
+      assert.ok(content.includes(token), `${rel} missing commit/release policy token: ${token}`);
+    }
+  }
+
+  const skillsDir = p('skills');
+  for (const ent of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue;
+    const skillPath = path.join(skillsDir, ent.name, 'SKILL.md');
+    if (!fs.existsSync(skillPath)) continue;
+    const raw = fs.readFileSync(skillPath, 'utf8');
+    const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    assert.ok(fm, `${ent.name}/SKILL.md missing frontmatter`);
+    assert.match(fm[1], /^disable-model-invocation:\s*true$/m, `${ent.name}/SKILL.md must keep disable-model-invocation: true`);
+    const descMatch = fm[1].match(/^description:\s*(.+)$/m);
+    assert.ok(descMatch, `${ent.name}/SKILL.md missing description`);
+    const descVal = descMatch[1].trim().replace(/^["']|["']$/g, '');
+    assert.ok(
+      Buffer.byteLength(descVal, 'utf8') <= 140,
+      `${ent.name}/SKILL.md description exceeds 140 UTF-8 bytes (${Buffer.byteLength(descVal, 'utf8')}B)`
+    );
+  }
+});

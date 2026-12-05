@@ -259,3 +259,13 @@ Vectors fired: 4 (.env module injection, invalid role enum, self-loop flow, unes
 Breaches / survivors: 0 surviving breaches (all caught by sanitizeArchitecture and vm.Script gate).
 Reproducer command: node --test test/hooks.test.js
 ```
+
+---
+
+## 4. Git Commits, Crew Trailers & GitHub Releases
+
+Every Crew persona/agent governing commits or releases MUST enforce all three rules:
+
+1. **Mandatory `Crew:` Git Commit Trailer:** Every git commit made by a Crew persona/agent MUST end with one single-line `Crew:` trailer (`Crew: Hipster <https://thecrewis.here/hipster>`, `Crew: <Persona> (<short-skill>) <https://thecrewis.here/<persona>>`, or `plan.gitTrailer` during a FlashMob run; strip repeated persona prefixes on skill names and combine multiple personas on one line linking `https://thecrewis.here`). Skip ONLY if explicitly opted out via `CREW_GIT_TRAILERS=0` or `"gitTrailers": false` in `.crew.json` / `$CREW_CONFIG_DIR/registry.json`.
+2. **Structured Commit Notes:** Every git commit MUST include a clear subject line plus a concise bulleted body describing what changed and how it was verified, followed by the `Crew:` trailer (never bare 1-line commits without context).
+3. **Explicit Written GitHub Release Notes:** Every tag / GitHub Release MUST include explicit written Markdown release notes (`gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."` or `--notes-file`) covering `## What's Changed`, highlights, commits included, verification results, and a `**Full Changelog**` compare link. NEVER rely on bare `gh release create --generate-notes` alone (GitHub omits direct-to-main commits and produces empty 1-line changelog links).

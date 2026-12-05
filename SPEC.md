@@ -19,7 +19,7 @@ Hipster/
 ├── SPEC.md                          # This Maestro build specification
 ├── CREW_PROTOCOL.md                 # Crew Universe wire protocol & state/memory specification
 ├── crew-persona.json                # Crew persona descriptor & capability metadata
-├── package.json                     # Zero-dependency Node package ("name": "hipster", "version": "0.2.13")
+├── package.json                     # Zero-dependency Node package ("name": "hipster", "version": "0.2.15")
 ├── plugin.json                      # Root plugin manifest
 ├── gemini-extension.json            # Gemini CLI manifest
 ├── .mcp.json                        # MCP server configuration (chrome-devtools)
@@ -132,3 +132,4 @@ Hipster/
 1. `npm test` runs `node --test test/*.test.js` with zero external dependencies and 100% pass rate.
 2. `AGENTS.md` and `skills/hipster/SKILL.md` body after YAML frontmatter are identical (`<= 110` lines).
 3. Zero local paths (`/Users/...`, `/home/...`) in any tracked file.
+4. All persona/agent instruction files (`AGENTS.md`, `skills/hipster/SKILL.md`, `agents/hipster.md`, `rules/hipster.mdc`, `.github/copilot-instructions.md`, `CREW_PROTOCOL.md`) enforce structured bulleted commit bodies + `Crew:` trailers and explicit written Markdown GitHub Release notes (never bare `--generate-notes`).
