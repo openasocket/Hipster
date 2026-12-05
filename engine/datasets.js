@@ -1087,7 +1087,7 @@ function formatTextSummary(payload) {
     lines.push(`- [${rec.collection}] ${rec.id}: ${rec.summary || rec.title || ''}`);
   }
   let out = lines.join('\n');
-  while (Buffer.byteLength(out, 'utf8') > MAX_STDOUT_BYTES && lines.length > 2) {
+  while (Buffer.byteLength(out, 'utf8') + 1 > MAX_STDOUT_BYTES && lines.length > 2) {
     lines.pop();
     out = lines.join('\n');
   }
@@ -1142,7 +1142,7 @@ function main(argv = process.argv.slice(2)) {
   }
 
   if (opts.json) {
-    const { json } = fitJsonWithinBudget(stdoutPayload, MAX_STDOUT_BYTES);
+    const { json } = fitJsonWithinBudget(stdoutPayload, MAX_STDOUT_BYTES - 1);
     process.stdout.write(json + '\n');
   } else {
     console.log(formatTextSummary(stdoutPayload));

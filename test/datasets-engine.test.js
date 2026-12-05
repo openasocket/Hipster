@@ -479,6 +479,20 @@ test('default JSON stdout is <= 8192 UTF-8 bytes and scrubs injected secrets and
     assert.strictEqual(fitted.payload.truncated, true);
     assert.ok(fitted.payload.returned < 50);
 
+    // Boundary check: reserving 1 byte for trailing newline keeps stdout (json + '\n') <= 8192 bytes
+    const boundaryFitted = fitJsonWithinBudget({
+      dataset: DATASET_ID,
+      source: 'synced-bundle',
+      verified: true,
+      enclave: false,
+      offlineOnly: true,
+      totalMatches: 200,
+      returned: 50,
+      truncated: false,
+      records: verboseRecords.slice(0, 50).map((rec) => scrubValue(rec)),
+    }, MAX_STDOUT_BYTES - 1);
+    assert.ok(Buffer.byteLength(boundaryFitted.json + '\n', 'utf8') <= MAX_STDOUT_BYTES);
+
     const scrubbedStr = scrubString(`leak ${synthGitHubToken} path ${synthLocalPath}`);
     assert.strictEqual(scrubbedStr.includes(synthGitHubToken), false);
     assert.strictEqual(scrubbedStr.includes(synthLocalPath), false);
