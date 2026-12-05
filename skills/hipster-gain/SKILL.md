@@ -1,7 +1,6 @@
 ---
 name: hipster-gain
 description: "Show local Hipster UX/DX scoreboard: active persona, brand kit, taste anti-rut status, friction removed, live proofs, and guard stats."
-argument-hint: "[--json]"
 disable-model-invocation: true
 ---
 
@@ -14,8 +13,8 @@ Show the project's local UX/DX craft, active corporate brand binding, user taste
 1. **Project UX/DX & Live-Glass Store (`.hipster.json` or `~/.config/hipster/projects/`):** Read active persona (`samuel` / `samantha`), sharing mode (`shared: true` in Git vs. `shared: false` local), active `brand` slug & `brandMode` (`strict` | `flexible` | `off`), `activeFlow`, `glassStatus`, `designInvariants`, `frictionRemoved`, and `liveProofs`.
 2. **Local Corporate Brand Kit (`~/.config/hipster/brands/<slug>.json`):** Read extracted brand palette, typography, local logo/template inventory, and adherence mode (`node hooks/brand.js --list` or `/hipster brand`).
 3. **User Stylistic Taste Profile (`~/.config/hipster/taste-profile.json`):** Read cross-project stylistic inclinations, hard avoids, structural references, recent shipped directions, and anti-rut rotation status (`node hooks/glass.js --taste`).
-4. **Local Guard Telemetry (`guard-stats.json`):** Read `PreToolUse` guard blocks across sessions and projects (broken inline `<script>` syntax catches, strict `brand-drift` blocks, `.hipster.json` censorship blocks, secret blocks, and `.ai-audit/` VIBES tamper blocks).
-5. **5-Character Crew Peer Stores (`.rainmaker.json`, `.propellerhead.json`, `.neckbeard.json`, `.edgelord.json`, `.rainmaker-inbox.jsonl`):** Read active Crew alignment and pending UX/DX proposals in `.rainmaker-inbox.jsonl`.
+4. **Local Guard Telemetry (`$HIPSTER_STATE_DIR/guard-stats.json`, default `<tmpdir>/hipster-<uid>/guard-stats.json`):** Read `PreToolUse` guard blocks across sessions and projects covering all recorded guard kinds (`broken-inline-script`, `diagram-geometry`, `brand-drift`, `vibes-tamper`, `single-owner`, `memory-poisoning`, `config-censor`, `unsafe-op`, `secret` in `hooks/guard.js`); `node hooks/glass.js --gain` prints the total guard block count (`guard.total`).
+5. **Crew Universe Peer Stores (13 core personas + registered peers in `$CREW_CONFIG_DIR/registry/personas/*.json`, plus `.rainmaker-inbox.jsonl`):** Read active Crew alignment and pending UX/DX proposals in `.rainmaker-inbox.jsonl`.
 
 ## Execution
 
@@ -28,4 +27,4 @@ Present the summary clearly with:
 - **Design Invariants & Friction Removed** (counts and top items from `.hipster.json`)
 - **User Taste Profile & Anti-Rut Status** (inclinations, avoids, recent directions, and whether motif/polarity rotation is recommended)
 - **Live-Glass Proofs & `PreToolUse` Catches** (`liveProofs` passed, broken inline `<script>` / `brand-drift` / censorship blocks)
-- **5-Character Crew Alignment** (active `RainMaker` outcome/cutline and peer status)
+- **Crew Universe Alignment** (13 core personas + registered peers in `$CREW_CONFIG_DIR/registry/personas/*.json`, active `RainMaker` outcome/cutline, and peer status)

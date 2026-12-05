@@ -19,13 +19,13 @@ Create self-contained HTML+SVG diagrams (`data-hipster-diagram="1"`) that read i
      - `strict` Brand Kit: use exact brand palette + typography.
      - `flexible` Brand Kit: anchor primary palette/type, allow calibrated neutral tints.
      - Unbound (`off`): synthesize fresh domain-grounded semantic tokens (`--bg-canvas`, `--bg-surface`, `--ink-primary`, `--ink-muted`, `--rule`, `--accent`) aligned with user taste and rotated away from `recentDirections` (Anti-Rut).
-   - **Accent restraint:** Use the accent color on **at most 1–2 focal nodes** per diagram—using it everywhere erases hierarchy. Use `1px` hairline borders, `rx <= 10`, and **zero drop shadows**.
+   - **Accent restraint:** Use the accent color on **at most 1–2 focal nodes** per diagram—using it everywhere erases hierarchy. Use `1px` hairline borders, `rx <= 10px` authoring target (`hooks/diagram.js` warns when `rx > 12px`), and **zero drop shadows**.
 3. **Select Semantic Pattern → Visual Type (or Import Legacy Source).**
    - Load `references/types-catalog.md` and `references/layout-budget.md` only when choosing or sizing the diagram.
    - When redrawing existing Mermaid, `.drawio`, `.excalidraw`, or `.puml` input, run `node hooks/glass.js --import-diagram <file>` (or `/hipster-diagram import <file>`) first so no nodes, edges, or zones are lost.
 4. **Emit Self-Contained HTML+SVG (`data-hipster-diagram="1"`).**
-   - Load `references/primitives.md` for the exact 5-layer paint stack (`background → zones → arrows → arrow-label masks → nodes`), opaque node/label masks, `6–10px` arrow-label gap, `>= 8px` port corner clearance, `>= 12px` shared-edge port spacing, calibrated `0.60em`/`0.62em`/`1.0em` text-fit budgets, bottom horizontal legend strip, and accessible `<svg role="img" viewBox="...">` with `<title>` + `<desc>`.
+   - Load `references/primitives.md` for the exact 5-layer paint stack (`background → zones → arrows → arrow-label masks → nodes`), opaque node/label masks, `6–10px` arrow-label gap authoring rule (`hooks/diagram.js` deterministically checks `label-mask-clipped` overlap against nodes), `>= 8px` port corner clearance, `>= 12px` shared-edge port spacing, calibrated `0.60em`/`0.62em`/`1.0em` text-fit budgets, bottom horizontal legend strip, and accessible `<svg role="img" viewBox="...">` with `<title>` + `<desc>`.
    - Keep zero remote `<script>`/`<img>`/CSS `@import` dependencies; honor `@media (prefers-reduced-motion: reduce)`.
 5. **Mandatory Deterministic Verification (`Live-Verified`).**
    - Run `node hooks/glass.js --verify-diagram <file>` (and `--verify-dom` when browser preview is requested).
-   - Fix any `label-mask-clipped`, `connector-border-ride`, `port-corner-crowding`, `port-spacing-collision`, `text-box-overflow`, `viewbox-overflow`, `missing-svg-title`, or brand-drift errors, then paste the verbatim command, exit code, and output.
+   - Fix any `label-mask-clipped`, `connector-border-ride`, `port-corner-crowding`, `port-spacing-collision`, `text-box-overflow`, `viewbox-overflow`, `missing-svg-title`, or brand errors (`brand-color-drift`, `brand-font-drift`, `brand-placeholder-slop`, fallback `brand-drift`), then paste the verbatim command, exit code, and output.

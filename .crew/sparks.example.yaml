@@ -28,7 +28,12 @@ policy:
     - .crew.json
 
 subscriptions:
-  # 1. Weekday morning zero-token inline <script>, a11y, and AI-slop glass sweep
+  # 1. Weekday morning zero-token inline <script> prefilter & glass sweep
+  #    Note: `node hooks/glass.js --verify` with no file argument checks HTML inline
+  #    `<script>` `vm.Script` compilation only, so `skip_if_exit_code: 0` skips when
+  #    inline scripts compile cleanly (triggering on inline `<script>` regressions).
+  #    Full HID/a11y/slop/brand sweeps require running `--verify-dom` /
+  #    `--verify-brand <file>` explicitly without `skip_if_exit_code: 0`.
   - name: hipster-morning-glass-sweep
     enabled: true
     event: time.scheduled
@@ -48,8 +53,11 @@ subscriptions:
     prompt: |
       Run `/hipster-verify` in delta-only mode for workspace `{{SPARK_WORKSPACE}}` at
       `{{SPARK_TIMESTAMP_ISO}}`.
-      1. Inspect HTML inline `<script>` compilation (`vm.Script`), static HID/a11y warnings,
-         placeholder AI-slop copy, and active Brand Kit adherence (`strict` when bound in `.hipster.json`).
+      1. After the inline `<script>` `vm.Script` prefilter triggers (or when running a full
+         sweep explicitly with `--verify-dom` / `--verify-brand <file>` without
+         `skip_if_exit_code: 0`), inspect inline `<script>` compilation, static HID/a11y
+         warnings, placeholder AI-slop copy, and active Brand Kit adherence (`strict` when
+         bound in `.hipster.json`).
       2. If zero new regressions exist since the last liveProof in `.hipster.json`, emit `No change` and exit.
       3. Otherwise record the failing proof in `.hipster.json`, append a censored `< 4096`B LF-only
          finding to `.rainmaker-inbox.jsonl`, and emit a concise `[CREW-PUSHBACK id=... from=hipster severity=critical]`

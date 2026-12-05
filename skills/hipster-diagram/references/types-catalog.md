@@ -20,6 +20,6 @@ Pick the **semantic pattern** first, then map to one primary layout grammar:
 Convert Mermaid (`.mmd`/`.mermaid`), Draw.io (`.drawio`), Excalidraw (`.excalidraw`), or PlantUML (`.puml`) cleanly without losing topology:
 
 1. Run `node hooks/glass.js --import-diagram <source-file>` (or `/hipster-diagram import <file>`).
-2. Inspect the extracted `zones`, `nodes`, `edges`, `suggestedType`, and `overBudget` report.
+2. Inspect the extracted `zones`, `nodes`, `edges`, `suggestedType`, and `overBudget` report (`extractMermaid()` in `hooks/diagram.js` emits `suggestedType: "flowchart"` for Mermaid `flowchart`/`graph` inputs, which maps to `architecture` or `data-flow` in the 10-type catalog).
 3. Redraw as an editorial standalone HTML+SVG diagram obeying `primitives.md`, `layout-budget.md`, and active Brand Kit / Taste tokens.
 4. Verify via `node hooks/glass.js --verify-diagram <output-file>`.

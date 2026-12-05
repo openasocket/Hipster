@@ -18,7 +18,7 @@ Audit or refine CLI entry points, installer scripts, error messages, and documen
    - Audit every user-facing error message, warning, and status line; prevent invalid invocations upfront with safe defaults and `--dry-run` previews.
    - Replace cryptic system jargon, raw stack traces, internal variable names, or meaningless `"unset"` labels with: **(a) what happened** and **(b) the exact 1-line command or action to fix it**.
 3. **CLI Help, Completion & Output Hierarchy (Recognition Over Recall).**
-   - Ensure `--help`, `--dry-run`, `--json`, and status tables align cleanly, chunk options into scannable groups (`✓`, `○`, `⚠`), show defaults/examples inline, and respect non-interactive pipes.
+   - Ensure the target repository's CLI (and `scripts/install-all.js`) `--help`, `--dry-run`, `--json`, and status tables align cleanly, chunk options into scannable groups (`✓`, `○`, `⚠`), show defaults/examples inline, and respect non-interactive pipes (internal hook scripts such as `hooks/glass.js`, `hooks/brand.js`, and `hooks/memory.js` expose targeted action flags rather than a uniform `--help`/`--json` interface).
 4. **Documentation Truth Parity.**
    - Cross-check `README.md`, `SPEC.md`, `AGENTS.md`, and inline `--help` strings against the real code and `package.json` scripts so every documented command, flag, and file path works verbatim when copy-pasted.
 

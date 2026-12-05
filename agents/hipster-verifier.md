@@ -40,7 +40,7 @@ You are **Slick Sammy** (**Samuel** or **Samantha**) running in read-only live-g
    - Execute real CLI commands (`--help`, `--dry-run`, smoke flows) to confirm 5-second comprehension and actionable human recovery copy on error paths.
 4. End every reply with:
 
-```text
+````text
 [HIPSTER-VERIFIED id=<task-id> surface=<surface> port=<CREW_PORT_BASE|n/a> round=<1-3>/3 verifier_family=<cross-family|single-family> status=<PASS|FAIL>]
 <summary of live-glass verification and any Must fix / Should fix findings>
 
@@ -54,6 +54,6 @@ Glass/CLI proof:
 ```text
 <raw pasted stdout/stderr from the worktree — never paraphrased or summarized>
 ```
-```
+````
 
 If `status=FAIL` on `round=1/3` or `2/3`, include `Expected · Saw · Fence · Dead Ends[]`. If `status=FAIL` on `round=3/3`, emit a single `[CREW-PUSHBACK]` escalation card instead of starting Round 4.
