@@ -52,6 +52,10 @@ const {
   createDefaultCellAnalyzers,
   createDefaultRunAnalyzers,
 } = require('./glass-analyzers');
+const {
+  runSlopDensityAudit,
+  createSlopDensityRunAnalyzer,
+} = require('./slop-density-audit');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_ARTIFACT_DIR = '.local/live-glass';
@@ -1189,6 +1193,7 @@ function collectTopFindings(cellResults, analyzersSummary = {}, maxFindings = 16
     const nested = [
       ...(Array.isArray(az.topViolations) ? az.topViolations.map((v) => ({ kind: v.id || azName, cell: v.cell || 'run', message: v.message })) : []),
       ...(Array.isArray(az.topIssues) ? az.topIssues.map((i) => ({ kind: i.kind || azName, cell: i.cell || 'run', message: i.message })) : []),
+      ...(Array.isArray(az.findings) ? az.findings.map((f) => ({ kind: f.kind || azName, cell: f.cell || 'run', message: f.message })) : []),
       ...(Array.isArray(az.undersizedTapTargets) ? az.undersizedTapTargets.map((t) => ({ kind: 'tap-target-size', cell: t.cell || 'run', message: `${t.element || 'target'} ${t.width}x${t.height}px < 44x44px` })) : []),
       ...(Array.isArray(az.diffs) ? az.diffs.filter((d) => d.status === 'diff-detected' || d.status === 'layout-mismatch').map((d) => ({ kind: d.status, cell: d.cell || 'run', message: `Visual diff ${d.diffPercent ?? '?'}%` })) : []),
     ];
@@ -1249,7 +1254,7 @@ function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
     const val = clone.analyzers[key];
     if (!isPlainObject(val)) continue;
     const trimmed = { ...val };
-    for (const arrKey of ['topViolations', 'topIssues', 'diffs', 'issues', 'undersizedTapTargets', 'tabDrawerOverflows', 'staticOverflowRisks']) {
+    for (const arrKey of ['topViolations', 'topIssues', 'findings', 'diffs', 'issues', 'undersizedTapTargets', 'tabDrawerOverflows', 'staticOverflowRisks']) {
       if (Array.isArray(trimmed[arrKey]) && trimmed[arrKey].length > 2) {
         trimmed[arrKey] = trimmed[arrKey].slice(0, 2);
       }
@@ -1323,6 +1328,7 @@ async function runLiveGlassVerification(options = {}) {
     analyzers = true,
     analyzerOptions = {},
     skipLighthouse = false,
+    skipSlopAudit = false,
     updateBaselines = true,
     keyboardAuditScope = 'representative',
     cellAnalyzers = [],
@@ -1413,6 +1419,9 @@ async function runLiveGlassVerification(options = {}) {
           updateBaselines,
           analyzerOptions,
         })
+      : []),
+    ...(analyzersEnabled && !skipSlopAudit && azConfig.slopDensity !== false
+      ? [createSlopDensityRunAnalyzer({ analyzerOptions })]
       : []),
     ...(Array.isArray(runAnalyzers) ? runAnalyzers : []),
   ];
@@ -1650,6 +1659,7 @@ function parseCliArgs(argv = process.argv.slice(2)) {
     skipBrowser: false,
     analyzers: true,
     skipLighthouse: false,
+    skipSlopAudit: false,
     updateBaselines: true,
     keyboardAuditScope: 'representative',
     json: false,
@@ -1675,6 +1685,8 @@ function parseCliArgs(argv = process.argv.slice(2)) {
       opts.analyzers = false;
     } else if (a === '--skip-lighthouse') {
       opts.skipLighthouse = true;
+    } else if (a === '--skip-slop-audit') {
+      opts.skipSlopAudit = true;
     } else if (a === '--no-create-baselines') {
       opts.updateBaselines = false;
     } else if (a === '--keyboard-scope') {
@@ -1776,6 +1788,7 @@ function printUsage() {
     '  --skip-browser             Run inline script + static audits without launching Chrome',
     '  --no-analyzers             Skip built-in Phase 2 analyzers',
     '  --skip-lighthouse          Skip Lighthouse even when a URL target is verified',
+    '  --skip-slop-audit          Skip AI-slop, density, and truncation escape-hatch gate',
     '  --no-create-baselines      Do not auto-create missing baseline PNGs during pixel diff',
     '  --keyboard-scope <mode>    representative | all (default: representative)',
     '  --json                     Emit bounded JSON proof summary (<= 8192 UTF-8 bytes)',
@@ -1882,6 +1895,7 @@ module.exports = {
   tryLoadPlaywright,
   fitProofWithinBudget,
   runLiveGlassVerification,
+  runSlopDensityAudit,
   parseCliArgs,
   main,
 };
