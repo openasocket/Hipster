@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "figma",
+  "name": "Figma Read-Only MCP Connector",
+  "transport": "stdio",
+  "command": "npx",
+  "args": [
+    "-y",
+    "figma-developer-mcp",
+    "--stdio"
+  ],
+  "requiredEnvVars": [
+    "FIGMA_ACCESS_TOKEN"
+  ],
+  "env": {
+    "FIGMA_ACCESS_TOKEN": "${FIGMA_ACCESS_TOKEN}"
+  },
+  "readOnly": true,
+  "readOnlyToolsAllowlist": [
+    "get_file",
+    "get_file_nodes",
+    "get_styles",
+    "get_variables"
+  ],
+  "enclaveAllowed": false,
+  "maxResponseBytes": 16384,
+  "untrustedDataFence": {
+    "tag": "untrusted_external_human_data",
+    "source": "figma-mcp"
+  }
+}

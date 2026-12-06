@@ -44,6 +44,7 @@
     "engine/",
     "hooks/",
     "lib/",
+    "mcp/",
     "pi-extension/",
     "rules/",
     "scripts/antigravity-mode.js",
