@@ -56,7 +56,35 @@ node scripts/install-all.js --dry-run
 | Cursor | `cursor` | `$CURSOR_CONFIG_DIR` (default `~/.cursor`): `plugins/hipster`, `skills/`, `agents/`, `rules/`, `hooks.json` (merged idempotently via `scripts/cursor-sync.js`) |
 | Crew Registry | — | `$CREW_CONFIG_DIR/registry/personas/hipster.json` and `$CREW_CONFIG_DIR/registry/presence.jsonl` |
 
-> Note: `$CREW_CONFIG_DIR/registry/personas/hipster.json` strips `installerTargets` on write so strict JSON deserializers (`#[serde(deny_unknown_fields)]`) accept the drop-in descriptor. Post-sync provisioning also writes `$XDG_CONFIG_HOME/hipster/config.json` (default `~/.config/hipster/config.json`) and `$XDG_CONFIG_HOME/hipster/environment.json`.
+> Note: `$CREW_CONFIG_DIR/registry/personas/hipster.json` strips `installerTargets` and `tooling` on write so strict JSON deserializers (`#[serde(deny_unknown_fields)]` on Rust `PersonaDescriptor`) accept the drop-in descriptor cleanly, while repo-level Crew discovery reads [`crew-persona.json`](crew-persona.json)'s `"tooling"` block (`engine`, `toolInstaller`, `datasets`, `foundryBuiltins`) directly. Post-sync provisioning also writes `$XDG_CONFIG_HOME/hipster/config.json` (default `~/.config/hipster/config.json`) and `$XDG_CONFIG_HOME/hipster/environment.json`.
+
+## Optional Local Verification Toolchain (`scripts/install-tools.js`)
+
+Hipster NEVER auto-installs system binaries from hooks or `engine/`. Use the opt-in cross-platform installer (`macOS` / `Linux` / `Windows`) to inspect or provision local verification tools:
+
+```bash
+node scripts/install-tools.js --check                                              # alias: npm run tools:check
+node scripts/install-tools.js --dry-run --category browser-a11y,visual-svg,cli-proof,docs-visual
+node scripts/install-tools.js --category browser-a11y,visual-svg,cli-proof,docs-visual
+```
+
+- **Flags:** `--check` / `--list`, `--dry-run`, `--category <browser-a11y|visual-svg|cli-proof|docs-visual|all>`, `--tools <id[,id...]>`, `--platform <darwin|linux|win32>`, `--no-sudo`, `--fail-fast`, `--json`.
+- **Supported tools (9):** `playwright`, `axe-core`, `lighthouse` (`browser-a11y`); `svgo`, `odiff` (`visual-svg`); `vhs`, `asciinema` (`cli-proof`); `poppler` (`pdftoppm`), `libreoffice` (`soffice`) (`docs-visual`).
+- **Security invariants:** executes structured package-manager argument arrays with `shell: false`, strips loader/injection env vars (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `BASH_ENV`, etc.), and contains zero `curl | sh` or `wget | sh` remote installers.
+
+## On-Demand Verification Engines, Datasets, Figma Connector & `crew-persona.json` `tooling`
+
+Every `engine/*.js` CLI stays off the standby prompt path and emits bounded `--json` output (`<= 8192` UTF-8 bytes by default):
+
+| Component | Purpose |
+|---|---|
+| [`engine/live-glass.js`](engine/live-glass.js) | Matrix live-glass Playwright/CDP runner (`5` states × `desktop`/`mobile` × `light`/`dark`), enforcing `CREW_PORT_BASE` isolation, `--use-mock-keychain`, and `--password-store=basic` |
+| [`engine/slop-density-audit.js`](engine/slop-density-audit.js) | Deterministic AI-slop, visual-density (Hick's/Miller's law), and truncation escape-hatch gate (`--html <file> --json`) |
+| [`engine/doc-visual-audit.js`](engine/doc-visual-audit.js) | Rendered `.pptx`/`.potx`/`.docx`/`.dotx`/`.pdf` audit via isolated `soffice` + `pdftoppm` (`> 98.5%` near-blank & `<= 4px` edge-clipping gates, graceful `--no-render` fallback) |
+| [`engine/datasets.js`](engine/datasets.js) | Offline `wcag-apca-aria` dataset query CLI (`--query`, `--collection`, `--enclave`); reads synced `$CREW_CONFIG_DIR/datasets/wcag-apca-aria/` (populated via `crew datasets sync --dataset wcag-apca-aria`) with zero-network builtin fallback |
+| [`engine/contrast-svg-cli.js`](engine/contrast-svg-cli.js) | WCAG 2.2 + APCA W3 `Lc` evaluator (via Crew Foundry `apca_wcag_contrast` + pure-JS fallback), strict SVG XML/XSS/XXE linter + opt-in `svgo`, and `vhs`/`asciinema`/`spawnSync` CLI proof recorder |
+| [`engine/figma-parity.js`](engine/figma-parity.js) & [`mcp/figma-readonly.template.json`](mcp/figma-readonly.template.json) | Zero-secret read-only Figma MCP connector template (`${FIGMA_ACCESS_TOKEN}`, allowlisted `get_file`/`get_file_nodes`/`get_styles`/`get_variables`, `enclaveAllowed: false`, `<= 16384`B untrusted payload fence) and CSS/Brand Kit token parity diff |
+| [`crew-persona.json`](crew-persona.json) `"tooling"` | Declares repo-relative Crew auto-discovery metadata: `engine` (`engine/live-glass.js`), `toolInstaller` (`scripts/install-tools.js`), `datasets` (`["wcag-apca-aria"]`), and `foundryBuiltins` (`["apca_wcag_contrast"]`) |
 
 ## Environment Variables
 
@@ -65,9 +93,11 @@ node scripts/install-all.js --dry-run
 | `CLAUDE_CONFIG_DIR` | Override Claude Code config root (default `~/.claude`) |
 | `CODEX_HOME` | Override OpenAI Codex config root (default `~/.codex`) |
 | `CURSOR_CONFIG_DIR` | Override Cursor config root (default `~/.cursor`) |
-| `CREW_CONFIG_DIR` | Override shared Crew Universe registry, memory, and session-state root |
+| `CREW_CONFIG_DIR` | Override shared Crew Universe registry, memory, datasets, and session-state root |
 | `CREW_ANTIGRAVITY_MODE` | Override Antigravity install mode (`skills` default `1x`, or `agents` `4x`) |
 | `CREW_SLOPTIMIZE_MODE` | Override SlopTimize (`st`) tooling mode (`auto` \| `enabled` \| `disabled`) |
 | `CREW_GRAPH_NAVIGATION_MODE` | Override RustyGraphify graph-navigation mode (`auto` \| `enabled` \| `disabled`) |
+| `CREW_ENCLAVE` | Set to `1` to enforce offline/enclave mode (blocks external `crew` tool invocations and `enclaveAllowed: false` MCP templates such as Figma) |
+| `FIGMA_ACCESS_TOKEN` | Personal access token read via environment substitution (`${FIGMA_ACCESS_TOKEN}`) for [`mcp/figma-readonly.template.json`](mcp/figma-readonly.template.json) (never committed to git) |
 | `ST_DISABLED` | Set to `1` to opt out of SlopTimize (`st`) command prefixing |
 | `XDG_CONFIG_HOME` | Override base directory for `hipster/config.json`, `environment.json`, `brands/`, and `taste-profile.json` (default `~/.config`) |

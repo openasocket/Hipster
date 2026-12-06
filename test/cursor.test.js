@@ -178,7 +178,7 @@ test('Cursor sync installs plugin/skills/agents/rules, preserves sibling hooks i
 });
 
 test('mergeCursorHooksJson normalizes Windows paths to forward slashes and deduplicates legacy backslash entries', () => {
-  const winPluginDir = 'C:\\Users\\dev\\.cursor\\plugins\\hipster';
+  const winPluginDir = 'C:\\Work\\dev\\.cursor\\plugins\\hipster';
   const existing = {
     version: 1,
     hooks: {
@@ -196,7 +196,7 @@ test('mergeCursorHooksJson normalizes Windows paths to forward slashes and dedup
   assert.ok(hipsterEntry, 'expected normalized POSIX-slash hipster hook entry');
   assert.strictEqual(
     hipsterEntry.command,
-    'node "C:/Users/dev/.cursor/plugins/hipster/hooks/cursor-adapter.js" sessionStart'
+    'node "C:/Work/dev/.cursor/plugins/hipster/hooks/cursor-adapter.js" sessionStart'
   );
   assert.strictEqual(hipsterEntry.command.includes('\\'), false);
 });

@@ -246,6 +246,8 @@ And enforces the **Three Gates of Hipster** from line one:
 
 When peer stores or multi-plugin ensembles exist in a workspace, [`hooks/ensemble.js`](hooks/ensemble.js), [`hooks/session-start.js`](hooks/session-start.js), and [`hooks/subagent-start.js`](hooks/subagent-start.js) coordinate via elected-leader lazy hydration (hydrating each persona once on prompt domain match) and inject a compact `Crew Peers [active]` summary so Slick Sammy obeys Value Val's `activeOutcome` and `cutline`, Decomp Danny's `invariants`, and Ashy Larry's `load` target. Out-of-scope UX/DX friction discovered during verification is appended to `.rainmaker-inbox.jsonl` via `appendCrewInboxProposal()`, and completed tasks emit the deterministic wire handoff envelope:
 
+[`crew-persona.json`](crew-persona.json) also declares optional `"tooling"` auto-discovery metadata (`engine: "engine/live-glass.js"`, `toolInstaller: "scripts/install-tools.js"`, `datasets: ["wcag-apca-aria"]`, `foundryBuiltins: ["apca_wcag_contrast"]`) using repo-relative paths only. When [`scripts/install-all.js`](scripts/install-all.js) writes the drop-in descriptor to `$CREW_CONFIG_DIR/registry/personas/hipster.json`, it strips `tooling` alongside `installerTargets` for Rust `#[serde(deny_unknown_fields)]` `PersonaDescriptor` compatibility while repo-level Crew discovery reads `crew-persona.json` directly.
+
 ````text
 [HIPSTER-VERIFIED id=VAL-01 surface=dashboard.html+cli port=CREW_PORT_BASE round=1/3 verifier_family=cross-family status=PASS]
 Verified 2-realm topology switcher pills display live file counts across adaptive light and dark polarity tokens, inter-module flow summary renders cleanly in #topo-summary, and inline script compiles with zero syntax errors.
@@ -318,7 +320,18 @@ node scripts/install-all.js --no-sloptimize --no-graph-nav
 node scripts/install-all.js --help
 ```
 
-Key environment variables respected across the installer and runtime hooks: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `CREW_CONFIG_DIR`, `CREW_ANTIGRAVITY_MODE`, `XDG_CONFIG_HOME`, `CREW_SLOPTIMIZE_MODE`, `CREW_GRAPH_NAVIGATION_MODE`, and `ST_DISABLED`.
+Key environment variables respected across the installer and runtime hooks: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `CREW_CONFIG_DIR`, `CREW_ANTIGRAVITY_MODE`, `XDG_CONFIG_HOME`, `CREW_SLOPTIMIZE_MODE`, `CREW_GRAPH_NAVIGATION_MODE`, `CREW_ENCLAVE`, `FIGMA_ACCESS_TOKEN`, and `ST_DISABLED`.
+
+**Optional Local Verification Tools (`scripts/install-tools.js`) & Read-Only Figma Connector (`mcp/figma-readonly.template.json`):**
+
+Hipster never auto-installs system binaries from hooks or `engine/`. Inspect or opt in to optional local CLI tools (`playwright`, `axe-core`, `lighthouse`, `svgo`, `odiff`, `vhs`, `asciinema`, `poppler`, `libreoffice`) with `shell: false` and scrubbed child environments, and validate the zero-secret Figma read-only MCP template:
+
+```bash
+npm run tools:check
+node scripts/install-tools.js --dry-run
+node scripts/install-tools.js --category browser-a11y,visual-svg,cli-proof,docs-visual
+node engine/figma-parity.js --validate-template mcp/figma-readonly.template.json --json
+```
 
 **Claude Code:**
 
@@ -493,18 +506,26 @@ Because `text.slice(0, 60) + '...'` in a forensic table, log viewer, or CLI repo
 
 ```bash
 npm test
-# runs node --test test/*.test.js (72 tests across 14 test files, Node >= 18, zero external npm runtime dependencies)
+# runs node --test test/*.test.js (Node >= 18, zero external npm runtime dependencies)
 
 npm pack --dry-run --json
 # verifies package.json allowlist & packaging hygiene
 ```
 
-- **Standalone CLI tools:**
+- **Standalone CLI tools & on-demand engines** (all `engine/*.js` CLIs enforce a `<= 8192` UTF-8 byte default `--json` output cap):
+  - `node scripts/install-tools.js [--check | --dry-run | --category <list> | --tools <list> | --json]`
+  - `node engine/live-glass.js [--html <file> | --url <url>] [--states <csv>] [--viewports <csv>] [--themes <csv>] [--json]`
+  - `node engine/slop-density-audit.js --html <file> [--json]`
+  - `node engine/doc-visual-audit.js --file <pptx|docx|pdf> [--brand <slug>] [--no-render] [--json]`
+  - `node engine/datasets.js [--query <term>] [--collection <name>] [--enclave] [--json]`
+  - `node engine/contrast-svg-cli.js [--contrast <fg> <bg> | --lint-svg <path> | --cli-proof] [--json]`
+  - `node engine/figma-parity.js [--validate-template <path> | --diff --figma-json <file> --tokens <file> | --fence <path>] [--json]`
   - `node hooks/glass.js --verify|--verify-dom|--verify-mobile|--verify-desktop|--verify-brand|--verify-diagram|--import-diagram|--diagram-types|--tooling|--taste|--gain`
   - `node hooks/brand.js [--list | --ingest <src> [--name <slug>] | --verify <file> [--brand <slug>] [--mode <strict|flexible|off>]]`
   - `node hooks/memory.js [inspect [bucket]|pin <id>|unpin <id>|edit <id> <text>|forget <id>|reset [bucket] [--keep-pinned]]`
 - **CI matrix:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `npm test` and `npm pack --dry-run` across `ubuntu-latest`, `macos-latest`, and `windows-latest` on Node 22 with read-only `permissions: contents: read`.
 - **Code-enforced safety invariants:**
+  - Context-budget & tooling guardrails ([`test/context-budget-tooling.test.js`](test/context-budget-tooling.test.js)): single-line `SKILL.md` `description <= 140` UTF-8 bytes + `disable-model-invocation: true` + `agents/openai.yaml` `allow_implicit_invocation: false`, `<= 24576` byte ceiling with zero `> 16 KiB` embedded datasets, 0-byte standby hooks, `<= 8192` byte `engine/*.js` JSON output caps, `shell: false` + scrubbed child env in `scripts/install-tools.js`, Chrome mock-keychain args across all launchers, and zero leaked local paths across tracked files.
   - Fail-closed symlink rejection across installer, stores, and config writes ([`lib/fs-safe.js`](lib/fs-safe.js)).
   - Multi-view obfuscation censorship (`stripInvisibleChars`, `normalizeUnicode`, `decodeJsonEscapes`, `decodeUrlPercent`) on `.hipster.json` and `.rainmaker-inbox.jsonl`.
   - SSRF IP/DNS pinning, zip-slip path containment, XXE entity blocking, and zip-bomb decompression limits in [`hooks/brand.js`](hooks/brand.js).
