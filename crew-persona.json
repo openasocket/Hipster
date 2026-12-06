@@ -52,5 +52,15 @@
       "opencode",
       "cursor"
     ]
+  },
+  "tooling": {
+    "engine": "engine/live-glass.js",
+    "toolInstaller": "scripts/install-tools.js",
+    "datasets": [
+      "wcag-apca-aria"
+    ],
+    "foundryBuiltins": [
+      "apca_wcag_contrast"
+    ]
   }
 }

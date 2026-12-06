@@ -97,6 +97,58 @@ test('§4.5 (a): crew-persona.json matches exact locked schema, version, and act
     format: 'csv',
     harnesses: ['claude', 'codex', 'copilot', 'grok', 'antigravity', 'gemini', 'pi', 'opencode', 'cursor'],
   });
+  assert.deepStrictEqual(manifest.tooling, {
+    engine: 'engine/live-glass.js',
+    toolInstaller: 'scripts/install-tools.js',
+    datasets: ['wcag-apca-aria'],
+    foundryBuiltins: ['apca_wcag_contrast'],
+  });
+
+  const resolvedRoot = fs.realpathSync(ROOT);
+  for (const field of ['engine', 'toolInstaller']) {
+    const relPath = manifest.tooling[field];
+    assert.strictEqual(typeof relPath, 'string');
+    assert.ok(relPath.length > 0 && !path.isAbsolute(relPath), `tooling.${field} must be a relative path`);
+    assert.ok(!relPath.includes('\\') && !relPath.startsWith('~') && !relPath.split('/').includes('..'));
+    const fullPath = path.resolve(resolvedRoot, relPath);
+    const relCheck = path.relative(resolvedRoot, fullPath);
+    assert.ok(relCheck && !relCheck.startsWith('..') && !path.isAbsolute(relCheck));
+    const st = fs.lstatSync(fullPath);
+    assert.strictEqual(st.isSymbolicLink(), false, `tooling.${field} must not be a symlink`);
+    assert.strictEqual(st.isFile(), true, `tooling.${field} must exist as a regular file on disk`);
+  }
+});
+
+test('§4.5 (a.1): readAndValidatePersonaManifest accepts optional tooling and rejects invalid or escaping tooling paths', () => {
+  const baseManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'crew-persona.json'), 'utf8'));
+  const tmpRepo = tmpDir('hp-manifest-tooling-');
+  try {
+    const manifestPath = path.join(tmpRepo, 'crew-persona.json');
+
+    // Optional: omitting tooling succeeds
+    const withoutTooling = { ...baseManifest };
+    delete withoutTooling.tooling;
+    fs.writeFileSync(manifestPath, JSON.stringify(withoutTooling, null, 2));
+    const parsedNoTooling = readAndValidatePersonaManifest(tmpRepo);
+    assert.strictEqual(parsedNoTooling.tooling, undefined);
+
+    // Fail-closed on non-object, absolute, parent-escaping, backslash, and bad list entries
+    const badVariants = [
+      { ...baseManifest, tooling: 'engine/live-glass.js' },
+      { ...baseManifest, tooling: { ...baseManifest.tooling, engine: '/etc/passwd' } },
+      { ...baseManifest, tooling: { ...baseManifest.tooling, toolInstaller: '../escape.js' } },
+      { ...baseManifest, tooling: { ...baseManifest.tooling, engine: 'engine\\live-glass.js' } },
+      { ...baseManifest, tooling: { ...baseManifest.tooling, toolInstaller: '~/scripts/install-tools.js' } },
+      { ...baseManifest, tooling: { ...baseManifest.tooling, datasets: [''] } },
+      { ...baseManifest, tooling: { ...baseManifest.tooling, foundryBuiltins: 'apca_wcag_contrast' } },
+    ];
+    for (const variant of badVariants) {
+      fs.writeFileSync(manifestPath, JSON.stringify(variant, null, 2));
+      assert.throws(() => readAndValidatePersonaManifest(tmpRepo), /crew-persona\.json tooling|forbidden secret, URL, IP, email, or absolute local path/);
+    }
+  } finally {
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
+  }
 });
 
 test('§4.5 (b): scripts/install-all.js registers hipster.json + presence.jsonl atomically and writes nothing on --dry-run', () => {
@@ -139,6 +191,11 @@ test('§4.5 (b): scripts/install-all.js registers hipster.json + presence.jsonl 
     'installerTargets' in savedDesc,
     false,
     'drop-in descriptor must strip installerTargets for Rust deny_unknown_fields'
+  );
+  assert.strictEqual(
+    'tooling' in savedDesc,
+    false,
+    'drop-in descriptor must strip tooling for Rust deny_unknown_fields'
   );
 
   const rawPresence = fs.readFileSync(reg.presencePath, 'utf8');

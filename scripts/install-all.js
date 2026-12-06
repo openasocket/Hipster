@@ -1372,6 +1372,42 @@ function readAndValidatePersonaManifest(rootDir = ROOT) {
   if (typeof parsed.installerScript !== 'string' || !parsed.installerScript.trim()) {
     throw new Error('crew-persona.json must declare installerScript');
   }
+  if (parsed.tooling !== undefined) {
+    if (!isPlainObject(parsed.tooling)) {
+      throw new Error('crew-persona.json tooling must be a JSON object');
+    }
+    const resolvedRoot = path.resolve(rootDir);
+    for (const key of ['engine', 'toolInstaller']) {
+      const val = parsed.tooling[key];
+      if (val === undefined) continue;
+      if (typeof val !== 'string' || !val.trim()) {
+        throw new Error(`crew-persona.json tooling.${key} must be a non-empty relative path string`);
+      }
+      const trimmed = val.trim();
+      if (
+        trimmed !== val ||
+        trimmed.includes('\\') ||
+        trimmed.startsWith('/') ||
+        trimmed.startsWith('~') ||
+        /^[A-Za-z]:/.test(trimmed) ||
+        trimmed.split('/').includes('..')
+      ) {
+        throw new Error(`crew-persona.json tooling.${key} must be a relative repo path without traversal`);
+      }
+      const resolvedTarget = path.resolve(resolvedRoot, trimmed);
+      const rel = path.relative(resolvedRoot, resolvedTarget);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+        throw new Error(`crew-persona.json tooling.${key} must stay inside repository root`);
+      }
+    }
+    for (const key of ['datasets', 'foundryBuiltins']) {
+      const list = parsed.tooling[key];
+      if (list === undefined) continue;
+      if (!Array.isArray(list) || list.some((item) => typeof item !== 'string' || !item.trim())) {
+        throw new Error(`crew-persona.json tooling.${key} must be an array of non-empty strings`);
+      }
+    }
+  }
   return parsed;
 }
 
@@ -1404,9 +1440,10 @@ function registerPersonaPresence(options = {}) {
   }
 
   // Atomic drop-in write of ONLY this persona's descriptor (tmp + rename).
-  // Strip installerTargets before writing so Rust #[serde(deny_unknown_fields)] accepts the drop-in JSON.
+  // Strip installerTargets and tooling before writing so Rust #[serde(deny_unknown_fields)] accepts the drop-in JSON.
   const descriptor = { ...manifest };
   delete descriptor.installerTargets;
+  delete descriptor.tooling;
   atomicWriteJson(descriptorPath, descriptor, 0o600);
 
   const presenceEvent = {
