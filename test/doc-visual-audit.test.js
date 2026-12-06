@@ -352,6 +352,12 @@ test('mock soffice/pdftoppm verify shell:false + scrubbed env, and absent binari
     assert.strictEqual(passRes.visual.pagesRendered, 2);
     assert.strictEqual(passRes.visual.pagesAnalyzed, 2);
     assert.strictEqual(fs.existsSync(path.join(tmpDir, passRes.artifacts.reportJson)), true);
+    const passRunDir = path.join(tmpDir, passRes.artifacts.runDir);
+    assert.strictEqual(
+      fs.readdirSync(passRunDir).some((n) => n.startsWith('.lo-profile-')),
+      false,
+      'temporary LibreOffice profile dir must be cleaned up'
+    );
 
     // Failing mock pipeline catching blank + edge-clipped slides
     const failRes = auditDocument({
@@ -510,6 +516,32 @@ test('rejects symlinked input/output (ESYMLINK), PATH_ESCAPE, and enforces <= 81
       }),
       { code: 'PATH_ESCAPE' }
     );
+
+    // Invalid runId rejection
+    assert.throws(
+      () => auditDocument({
+        file: 'real.pdf',
+        root: tmpDir,
+        runId: '../escape',
+        disableRenderers: true,
+      }),
+      { code: 'INVALID_RUN_ID' }
+    );
+
+    // PNG zlib decompression bomb guard
+    const bombIhdr = Buffer.alloc(13);
+    bombIhdr.writeUInt32BE(2, 0);
+    bombIhdr.writeUInt32BE(2, 4);
+    bombIhdr[8] = 8;
+    bombIhdr[9] = 2;
+    const bombIdat = zlib.deflateSync(Buffer.alloc(1024 * 1024, 0));
+    const bombPng = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      makePngChunk('IHDR', bombIhdr),
+      makePngChunk('IDAT', bombIdat),
+      makePngChunk('IEND', Buffer.alloc(0)),
+    ]);
+    assert.throws(() => decodePngBuffer(bombPng), { code: 'PNG_INFLATE_FAILED' });
 
     // 100-page report budget stress stays <= 8192 UTF-8 bytes
     const manyPages = Array.from({ length: 100 }, (_, i) => ({

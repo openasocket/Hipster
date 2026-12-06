@@ -77,8 +77,11 @@ const ENV_PLACEHOLDER_RE = /^\$\{([A-Z][A-Z0-9_]{1,63})\}$/;
 const READ_ONLY_TOOL_RE = /^(?:get|list|read)_[a-z0-9_]+$/;
 const MUTATING_TOOL_RE = /(?:^|[_-])(?:write|create|update|delete|remove|patch|put|post|set|edit|modify|publish|unpublish|mutate|exec|run|eval|shell|admin|comment|add|insert|replace|push|upload)(?:$|[_-])/i;
 const FIGMA_LITERAL_SECRET_RE = /\b(?:fig[dupo]_[A-Za-z0-9_-]{12,}|Bearer\s+(?!\$\{[A-Z][A-Z0-9_]{1,63}\})[A-Za-z0-9._-]{12,})\b/gi;
-const SECRET_KEY_NAME_RE = /(?:token|secret|apikey|api_key|password|passwd|credential|authorization|private_?key|access_?key)/i;
-const INLINE_SECRET_ARG_RE = /^--?[a-z0-9_-]*(?:token|secret|key|auth|password)[a-z0-9_-]*=(.+)$/i;
+const SECRET_KEY_NAME_RE = /(?:token|secret|api[-_]?key|password|passwd|credential|auth(?:orization)?|private[-_]?key|access[-_]?key|cookie)/i;
+const INLINE_SECRET_ARG_RE = /^--?[a-z0-9_-]*(?:token|secret|key|auth|password|cookie)[a-z0-9_-]*=(.+)$/i;
+const FLAG_ONLY_SECRET_ARG_RE = /^--?[a-z0-9_-]*(?:token|secret|key|auth|password|cookie)[a-z0-9_-]*$/i;
+const HEADER_FLAG_RE = /^(?:-H|--header)$/i;
+const INLINE_HEADER_ARG_RE = /^(?:-H|--header)=(.+)$/i;
 
 const TOKEN_CATEGORIES = Object.freeze(['colors', 'fonts', 'spacing', 'radii']);
 
@@ -170,6 +173,13 @@ function inspectTemplateObjectForSecrets(node, keyPath, violations, seenKeys, de
           `Embedded literal token detected in "${nextPath}"`
         );
       }
+    } else if ((typeof val === 'number' || typeof val === 'boolean') && SECRET_KEY_NAME_RE.test(key)) {
+      addViolation(
+        violations,
+        seenKeys,
+        'template-embedded-secret',
+        `Field "${nextPath}" must reference an \${ENV_VAR} placeholder rather than a literal value`
+      );
     } else if (typeof val === 'object' && val !== null) {
       inspectTemplateObjectForSecrets(val, nextPath, violations, seenKeys, depth + 1);
     }
@@ -186,7 +196,7 @@ function isReadOnlyToolName(toolName) {
 
 function validateConnectorTemplate(templateOrPath, options = {}) {
   const env = options.env || process.env;
-  const enclaveActive = isEnclaveMode(env, options);
+  const enclaveActive = Boolean(options.enclave) || isEnclaveMode(env);
 
   let templateLabel = 'in-memory-template';
   let rawText = '';
@@ -338,7 +348,7 @@ function validateConnectorTemplate(templateOrPath, options = {}) {
     } else {
       for (const [hk, hv] of Object.entries(parsed.headers)) {
         const valStr = typeof hv === 'string' ? hv.trim() : '';
-        if (SECRET_KEY_NAME_RE.test(hk) && !ENV_PLACEHOLDER_RE.test(valStr)) {
+        if (SECRET_KEY_NAME_RE.test(hk) && (typeof hv !== 'string' || !ENV_PLACEHOLDER_RE.test(valStr))) {
           addViolation(
             violations,
             seenKeys,
@@ -350,17 +360,35 @@ function validateConnectorTemplate(templateOrPath, options = {}) {
     }
   }
 
-  // args array (if present): reject inline secret flags like --token=abc
+  // args array (if present): reject inline and space-separated secret flags/headers
   if (parsed.args !== undefined) {
     if (!Array.isArray(parsed.args)) {
       addViolation(violations, seenKeys, 'template-invalid-args', 'Template "args" must be an array');
     } else {
-      for (const arg of parsed.args) {
+      const checkHeaderArg = (rawHeader) => {
+        const colonIdx = rawHeader.indexOf(':');
+        if (colonIdx === -1) return;
+        const hName = rawHeader.slice(0, colonIdx).trim();
+        let hVal = rawHeader.slice(colonIdx + 1).trim();
+        hVal = hVal.replace(/^(?:Bearer|Basic)\s+/i, '').trim();
+        if (SECRET_KEY_NAME_RE.test(hName) && !ENV_PLACEHOLDER_RE.test(hVal)) {
+          addViolation(
+            violations,
+            seenKeys,
+            'template-embedded-secret',
+            'CLI header arg must not embed literal token/secret values'
+          );
+        }
+      };
+
+      for (let i = 0; i < parsed.args.length; i += 1) {
+        const arg = parsed.args[i];
         if (typeof arg !== 'string') {
           addViolation(violations, seenKeys, 'template-invalid-args', 'All entries in "args" must be strings');
           continue;
         }
-        const m = INLINE_SECRET_ARG_RE.exec(arg.trim());
+        const trimmed = arg.trim();
+        const m = INLINE_SECRET_ARG_RE.exec(trimmed);
         if (m && !ENV_PLACEHOLDER_RE.test(m[1].trim())) {
           addViolation(
             violations,
@@ -368,6 +396,26 @@ function validateConnectorTemplate(templateOrPath, options = {}) {
             'template-embedded-secret',
             'CLI args must not embed literal token/secret values'
           );
+        }
+        if (FLAG_ONLY_SECRET_ARG_RE.test(trimmed) && i + 1 < parsed.args.length) {
+          const nextArg = parsed.args[i + 1];
+          if (
+            typeof nextArg !== 'string' ||
+            (!nextArg.trim().startsWith('-') && !ENV_PLACEHOLDER_RE.test(nextArg.trim()))
+          ) {
+            addViolation(
+              violations,
+              seenKeys,
+              'template-embedded-secret',
+              'CLI args must not embed literal token/secret values'
+            );
+          }
+        }
+        const inlineHeaderMatch = INLINE_HEADER_ARG_RE.exec(trimmed);
+        if (inlineHeaderMatch) {
+          checkHeaderArg(inlineHeaderMatch[1]);
+        } else if (HEADER_FLAG_RE.test(trimmed) && i + 1 < parsed.args.length && typeof parsed.args[i + 1] === 'string') {
+          checkHeaderArg(parsed.args[i + 1]);
         }
       }
     }
@@ -530,7 +578,7 @@ function scrubBodySecrets(text) {
     for (let i = 0; i < parts.length; i += 2) {
       const tok = parts[i];
       if (!tok || tok.length < 6 || tok === '[redacted]') continue;
-      if (findSensitiveMatch(tok)) {
+      if (scanFigmaSecretsInText(tok)) {
         parts[i] = '[redacted]';
         redactedCount += 1;
       }
@@ -548,7 +596,7 @@ function neutralizeFenceTagsAndWireTags(text) {
 
   for (let pass = 0; pass < 6; pass += 1) {
     const prev = out;
-    out = out.replace(/<\s*\/?\s*untrusted_[a-z0-9_-]*(?:\s[^>]*)?>?/gi, () => {
+    out = out.replace(/[<\uFF1C]\s*[\/\uFF0F]?\s*untrusted_[a-z0-9_-]*(?:\s[^>\uFF1E]*)?[>\uFF1E]?/gi, () => {
       tagsNeutralized += 1;
       return '(neutralized-untrusted-tag)';
     });
@@ -556,11 +604,11 @@ function neutralizeFenceTagsAndWireTags(text) {
       tagsNeutralized += 1;
       return 'neutralized_untrusted_tag';
     });
-    out = out.replace(/\[\s*(?:CREW|HIPSTER)(?:-[A-Z0-9_-]+)?(?:\s[^\]]*)?\]/gi, () => {
+    out = out.replace(/[\[\uFF3B]\s*(?:CREW|HIPSTER)(?:-[A-Z0-9_-]+)?(?:\s[^\]\uFF3D]*)?[\]\uFF3D]/gi, () => {
       wireTagsNeutralized += 1;
       return '(neutralized-wire-tag)';
     });
-    out = out.replace(/\[\s*(?:CREW|HIPSTER)-[A-Z0-9_-]+/gi, () => {
+    out = out.replace(/[\[\uFF3B]\s*(?:CREW|HIPSTER)-[A-Z0-9_-]+/gi, () => {
       wireTagsNeutralized += 1;
       return '(neutralized-wire-tag)';
     });
@@ -1330,11 +1378,53 @@ function runTokenParityDiff(options = {}) {
 // ---------------------------------------------------------------------------
 
 function fitResultWithinBudget(result, maxBytes = MAX_STDOUT_BYTES - 1) {
-  const safe = scrubValue(result);
+  let safe;
+  if (isPlainObject(result) && typeof result.fenced === 'string') {
+    const rest = { ...result };
+    delete rest.fenced;
+    safe = scrubValue(rest);
+    safe.fenced = result.fenced;
+  } else {
+    safe = scrubValue(result);
+  }
+
   const compact = JSON.stringify(safe);
   const compactBytes = Buffer.byteLength(compact, 'utf8');
   if (compactBytes <= maxBytes) {
     return { json: compact, bytes: compactBytes, payload: safe };
+  }
+
+  if (isPlainObject(safe) && typeof safe.fenced === 'string') {
+    const openMatch = /^<untrusted_external_human_data source="([^"]+)">\n/.exec(safe.fenced);
+    const closeTag = `\n</${UNTRUSTED_TAG_NAME}>`;
+    const source = openMatch ? openMatch[1] : UNTRUSTED_SOURCE;
+    const bodyStart = openMatch ? openMatch[0].length : 0;
+    const bodyEnd = safe.fenced.endsWith(closeTag)
+      ? safe.fenced.length - closeTag.length
+      : safe.fenced.length;
+    const innerBody = safe.fenced.slice(bodyStart, Math.max(bodyStart, bodyEnd));
+    const minWrapperBytes = Buffer.byteLength(`<${UNTRUSTED_TAG_NAME} source="${source}">\n${closeTag}`, 'utf8') + 32;
+
+    const emptyCopy = { ...safe, fenced: '', truncated: true };
+    const baseOverhead = Buffer.byteLength(JSON.stringify(emptyCopy), 'utf8');
+    let targetFencedBytes = Math.max(minWrapperBytes, maxBytes - baseOverhead - 16);
+
+    while (targetFencedBytes >= minWrapperBytes) {
+      const shrunk = fenceFigmaPayloadWithMeta(innerBody, { source, maxBytes: targetFencedBytes });
+      const candidateObj = {
+        ...safe,
+        fenced: shrunk.fenced,
+        bytes: shrunk.bytes,
+        truncated: Boolean(safe.truncated || shrunk.truncated),
+      };
+      const candidateJson = JSON.stringify(candidateObj);
+      const candidateBytes = Buffer.byteLength(candidateJson, 'utf8');
+      if (candidateBytes <= maxBytes) {
+        return { json: candidateJson, bytes: candidateBytes, payload: candidateObj };
+      }
+      const excess = candidateBytes - maxBytes;
+      targetFencedBytes -= Math.max(32, excess + 16);
+    }
   }
 
   const clone = isPlainObject(safe) ? { ...safe, truncated: true } : { ok: false, truncated: true };

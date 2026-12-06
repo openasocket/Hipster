@@ -31,6 +31,7 @@ const {
 } = require('../lib/fs-safe');
 const {
   MAX_STDOUT_BYTES,
+  isEnclaveMode,
   scrubString,
   scrubValue,
 } = require('./datasets');
@@ -50,6 +51,21 @@ const MAX_PREVIEW_CHARS = 512;
 const RUN_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 const VALID_RECORDERS = Object.freeze(['auto', 'vhs', 'asciinema', 'direct']);
 const VALID_ENTITY_RE = /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g;
+const FORBIDDEN_SVG_ELEMENTS = new Set([
+  'foreignobject',
+  'iframe',
+  'embed',
+  'object',
+  'applet',
+  'handler',
+  'listener',
+]);
+const SMIL_ELEMENTS = new Set([
+  'set',
+  'animate',
+  'animatemotion',
+  'animatetransform',
+]);
 
 // Official APCA W3 0.0.98G-4g constants (sRGB luminance + power curves)
 const APCA_CONSTANTS = Object.freeze({
@@ -308,8 +324,10 @@ function mergeFoundryContrastResult(localResult, foundryPayload) {
     return null;
   }
 
-  const nextRatio = Number.isFinite(Number(ratioRaw)) ? round(Number(ratioRaw), 2) : localResult.wcag.ratio;
-  const nextLc = Number.isFinite(Number(lcRaw)) ? round(Number(lcRaw), 2) : localResult.apca.lc;
+  const hasRatio = ratioRaw !== undefined && ratioRaw !== null && ratioRaw !== '' && Number.isFinite(Number(ratioRaw));
+  const hasLc = lcRaw !== undefined && lcRaw !== null && lcRaw !== '' && Number.isFinite(Number(lcRaw));
+  const nextRatio = hasRatio ? round(Number(ratioRaw), 2) : localResult.wcag.ratio;
+  const nextLc = hasLc ? round(Number(lcRaw), 2) : localResult.apca.lc;
   const nextAbsLc = round(Math.abs(nextLc), 2);
   const isLarge = localResult.input.isLargeText;
   const aaNormal = nextRatio >= 4.5;
@@ -384,7 +402,7 @@ function evaluateContrast(options = {}) {
   if (disableCrew) {
     return { ...localResult, fallbackReason: 'crew-disabled' };
   }
-  if (enclave || String((env && env.CREW_ENCLAVE) || '').trim() === '1') {
+  if (Boolean(enclave) || isEnclaveMode(env)) {
     return { ...localResult, fallbackReason: 'enclave-mode' };
   }
 
@@ -461,8 +479,7 @@ function isForbiddenUri(rawVal) {
   const decoded = decodeXmlEntities(rawVal);
   // eslint-disable-next-line no-control-regex
   const normalized = decoded.replace(/[\u0000-\u0020]+/g, '').toLowerCase();
-  if (/^(?:javascript|vbscript):/.test(normalized)) return true;
-  if (/(?:url\(|['"\s,])(?:javascript|vbscript):/.test(normalized)) return true;
+  if (/(?:^|[;,'"(])(?:javascript|vbscript):/.test(normalized)) return true;
   if (/data:text\/html/.test(normalized)) return true;
   if (/data:application\/xhtml\+xml/.test(normalized)) return true;
   return false;
@@ -513,7 +530,7 @@ function lintSvgContent(xml, fileLabel = 'input.svg') {
     addFinding('svg-forbidden-script', 'security', `${fileLabel}: forbidden <script> tag`, scriptMatch.index);
   }
 
-  const entityRe = /<!ENTITY\b|<!DOCTYPE\b[^>]*(?:\[|\bSYSTEM\b|\bPUBLIC\b)/gi;
+  const entityRe = /<!(?:ENTITY|DOCTYPE)\b/gi;
   let entityMatch;
   while ((entityMatch = entityRe.exec(xml)) !== null) {
     addFinding(
@@ -589,7 +606,28 @@ function lintSvgContent(xml, fileLabel = 'input.svg') {
       }
 
       if (xml.startsWith('<!', i)) {
-        const declClose = xml.indexOf('>', i + 2);
+        const nextGt = xml.indexOf('>', i + 2);
+        const bracketIdx = xml.indexOf('[', i + 2);
+        let declClose = nextGt;
+        if (bracketIdx !== -1 && (nextGt === -1 || bracketIdx < nextGt)) {
+          const subsetEnd = xml.indexOf(']>', bracketIdx + 1);
+          declClose = subsetEnd !== -1 ? subsetEnd + 1 : -1;
+        }
+        if (/^<!(?:DOCTYPE|ENTITY)\b/i.test(xml.slice(i))) {
+          addFinding(
+            'svg-forbidden-doctype-entity',
+            'security',
+            `${fileLabel}: forbidden <!DOCTYPE>/<!ENTITY> declaration`,
+            i
+          );
+        } else {
+          addFinding(
+            'svg-xml-malformed-decl',
+            'xml',
+            `${fileLabel}: forbidden or malformed XML declaration`,
+            i
+          );
+        }
         if (declClose === -1) {
           addFinding('svg-xml-malformed-decl', 'xml', `${fileLabel}: unterminated declaration`, i);
           break;
@@ -637,8 +675,11 @@ function lintSvgContent(xml, fileLabel = 'input.svg') {
       const tagName = nameMatch[0];
       j += tagName.length;
 
-      if (localXmlName(tagName).toLowerCase() === 'script') {
+      const lowerLocalTag = localXmlName(tagName).toLowerCase();
+      if (lowerLocalTag === 'script') {
         addFinding('svg-forbidden-script', 'security', `${fileLabel}: forbidden <${tagName}> tag`, i);
+      } else if (FORBIDDEN_SVG_ELEMENTS.has(lowerLocalTag)) {
+        addFinding('svg-forbidden-element', 'security', `${fileLabel}: forbidden <${tagName}> element`, i);
       }
 
       if (stack.length === 0) {
@@ -723,11 +764,35 @@ function lintSvgContent(xml, fileLabel = 'input.svg') {
         }
 
         const localAttr = localXmlName(attrName);
+        const lowerAttr = localAttr.toLowerCase();
         if (/^on[a-z]/i.test(localAttr)) {
           addFinding(
             'svg-forbidden-event-handler',
             'security',
             `${fileLabel}: forbidden event handler attribute "${attrName}" on <${tagName}>`,
+            attrOffset
+          );
+        }
+
+        if (lowerAttr === 'srcdoc') {
+          addFinding(
+            'svg-forbidden-srcdoc',
+            'security',
+            `${fileLabel}: forbidden srcdoc attribute on <${tagName}>`,
+            attrOffset
+          );
+        }
+
+        if (
+          SMIL_ELEMENTS.has(lowerLocalTag) &&
+          lowerAttr === 'attributename' &&
+          // eslint-disable-next-line no-control-regex
+          /^on[a-z]/i.test(decodeXmlEntities(attrVal).replace(/[\u0000-\u0020]+/g, ''))
+        ) {
+          addFinding(
+            'svg-forbidden-event-handler',
+            'security',
+            `${fileLabel}: forbidden SMIL event target attributeName="${attrVal.trim()}" on <${tagName}>`,
             attrOffset
           );
         }
@@ -1067,6 +1132,7 @@ function resolveCliProofRunDir({
 
   fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
   assertNoAncestorSymlinks(runDir, 'cli-proof run dir', resolvedRoot);
+  assertNoSymlinksInTree(runDir, 'cli-proof run dir');
 
   const relRoot = path.relative(resolvedRoot, artifactRoot).replace(/\\/g, '/') || DEFAULT_CLI_PROOF_DIR;
   const runRelDir = `${relRoot}/${safeRunId}`;
@@ -1087,7 +1153,11 @@ function posixShellQuote(token) {
 }
 
 function formatTapeString(token) {
-  return `"${String(token).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+  const s = String(token);
+  if (/[\r\n\0]/.test(s)) {
+    throw makeError('INVALID_ARGS', 'VHS tape string must not contain CR, LF, or NUL characters');
+  }
+  return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
 function buildGeneratedVhsTape(cmd, args, gifPath) {
@@ -1245,6 +1315,7 @@ function captureCliProof(options = {}) {
   if (hasTape) {
     if ((safeRecorder === 'auto' || safeRecorder === 'vhs') && vhsBin) {
       const gifAbs = path.join(dirInfo.runDir, 'session.gif');
+      assertNotSymlinkIfExists(gifAbs, 'vhs recording output');
       const t0 = process.hrtime.bigint();
       spawnRes = spawnFn(vhsBin, [tapeAbs, '-o', gifAbs], {
         shell: false,
@@ -1256,7 +1327,9 @@ function captureCliProof(options = {}) {
       });
       latencyMs = round(Number(process.hrtime.bigint() - t0) / 1e6, 2);
       activeRecorder = 'vhs';
-      if (fs.existsSync(gifAbs)) {
+      assertNoSymlinksInTree(dirInfo.runDir, 'cli-proof run dir');
+      const gifStat = assertNotSymlinkIfExists(gifAbs, 'vhs recording output');
+      if (gifStat && gifStat.isFile()) {
         recordingRelPath = `${dirInfo.runRelDir}/session.gif`;
       }
     } else if (hasCmd) {
@@ -1268,6 +1341,7 @@ function captureCliProof(options = {}) {
     }
   } else if (safeRecorder === 'vhs' && vhsBin) {
     const gifAbs = path.join(dirInfo.runDir, 'session.gif');
+    assertNotSymlinkIfExists(gifAbs, 'vhs recording output');
     const genTapeAbs = path.join(dirInfo.runDir, 'capture.tape');
     writeAtomicNoFollow(
       genTapeAbs,
@@ -1287,11 +1361,14 @@ function captureCliProof(options = {}) {
     });
     latencyMs = round(Number(process.hrtime.bigint() - t0) / 1e6, 2);
     activeRecorder = 'vhs';
-    if (fs.existsSync(gifAbs)) {
+    assertNoSymlinksInTree(dirInfo.runDir, 'cli-proof run dir');
+    const gifStat = assertNotSymlinkIfExists(gifAbs, 'vhs recording output');
+    if (gifStat && gifStat.isFile()) {
       recordingRelPath = `${dirInfo.runRelDir}/session.gif`;
     }
   } else if ((safeRecorder === 'asciinema' || safeRecorder === 'auto') && asciinemaBin) {
     const castAbs = path.join(dirInfo.runDir, 'session.cast');
+    assertNotSymlinkIfExists(castAbs, 'asciinema recording output');
     const quotedCmd = [cmd.trim(), ...normalizedArgs].map(posixShellQuote).join(' ');
     const t0 = process.hrtime.bigint();
     const ascRes = spawnFn(
@@ -1307,11 +1384,13 @@ function captureCliProof(options = {}) {
       }
     );
     const ascLatency = round(Number(process.hrtime.bigint() - t0) / 1e6, 2);
-    if (ascRes && !ascRes.error && (fs.existsSync(castAbs) || ascRes.status === 0)) {
+    assertNoSymlinksInTree(dirInfo.runDir, 'cli-proof run dir');
+    const castStat = assertNotSymlinkIfExists(castAbs, 'asciinema recording output');
+    if (ascRes && !ascRes.error && ((castStat && castStat.isFile()) || ascRes.status === 0)) {
       activeRecorder = 'asciinema';
       spawnRes = ascRes;
       latencyMs = ascLatency;
-      if (fs.existsSync(castAbs)) {
+      if (castStat && castStat.isFile()) {
         recordingRelPath = `${dirInfo.runRelDir}/session.cast`;
       }
     } else {

@@ -43,7 +43,13 @@ function tryCreateSymlink(target, linkPath, type = 'file') {
   }
 }
 
-function runFigmaCli(args, env = process.env) {
+function makeCleanEnv(extra = {}) {
+  const env = { ...process.env };
+  delete env.CREW_ENCLAVE;
+  return { ...env, ...extra };
+}
+
+function runFigmaCli(args, env = makeCleanEnv()) {
   return spawnSync(process.execPath, [ENGINE_PATH, ...args], {
     cwd: ROOT,
     env,
@@ -101,6 +107,35 @@ test('validateConnectorTemplate accepts mcp/figma-readonly.template.json and rej
   assert.strictEqual(literalArgRes.valid, false);
   assert.ok(literalArgRes.violations.some((v) => v.rule === 'template-embedded-secret'));
 
+  // Reject hyphenated secret headers, numeric secret fields, and space-separated/header CLI secret args
+  const hyphenHeaderRes = validateConnectorTemplate({
+    ...baseTemplate,
+    headers: { 'X-API-Key': 'super-secret-literal-key' },
+  }, { env: {} });
+  assert.strictEqual(hyphenHeaderRes.valid, false);
+  assert.ok(hyphenHeaderRes.violations.some((v) => v.rule === 'template-embedded-secret'));
+
+  const numericSecretRes = validateConnectorTemplate({
+    ...baseTemplate,
+    auth: { apiKey: 123456 },
+  }, { env: {} });
+  assert.strictEqual(numericSecretRes.valid, false);
+  assert.ok(numericSecretRes.violations.some((v) => v.rule === 'template-embedded-secret'));
+
+  const spaceArgRes = validateConnectorTemplate({
+    ...baseTemplate,
+    args: ['-y', 'figma-developer-mcp', '--api-key', 'super-secret-literal-key'],
+  }, { env: {} });
+  assert.strictEqual(spaceArgRes.valid, false);
+  assert.ok(spaceArgRes.violations.some((v) => v.rule === 'template-embedded-secret'));
+
+  const cliHeaderArgRes = validateConnectorTemplate({
+    ...baseTemplate,
+    args: ['-y', 'figma-developer-mcp', '-H', 'Authorization: Bearer literal-token-value'],
+  }, { env: {} });
+  assert.strictEqual(cliHeaderArgRes.valid, false);
+  assert.ok(cliHeaderArgRes.violations.some((v) => v.rule === 'template-embedded-secret'));
+
   // Reject mutating tool scopes, wildcards, writeTools, and readOnly: false
   for (const badTool of ['write_file', 'write_variables', 'post_comment', '*']) {
     const mutatingRes = validateConnectorTemplate({
@@ -146,6 +181,17 @@ test('validateConnectorTemplate accepts mcp/figma-readonly.template.json and rej
   const cliEnclaveJson = JSON.parse(cliEnclave.stdout);
   assert.strictEqual(cliEnclaveJson.valid, false);
   assert.strictEqual(cliEnclaveJson.enclaveBlocked, true);
+
+  // CREW_ENCLAVE=1 must fail closed even when CLI --enclave flag is omitted
+  const cliEnclaveEnv = runFigmaCli(
+    ['--validate-template', TEMPLATE_PATH, '--json'],
+    makeCleanEnv({ CREW_ENCLAVE: '1' })
+  );
+  assert.strictEqual(cliEnclaveEnv.status, 1);
+  const cliEnclaveEnvJson = JSON.parse(cliEnclaveEnv.stdout);
+  assert.strictEqual(cliEnclaveEnvJson.valid, false);
+  assert.strictEqual(cliEnclaveEnvJson.enclaveBlocked, true);
+  assert.ok(cliEnclaveEnvJson.violations.some((v) => v.rule === 'enclave-external-mcp-blocked'));
 });
 
 // ---------------------------------------------------------------------------
@@ -199,6 +245,41 @@ test('fenceFigmaPayload caps output at <= 16384 bytes and neutralizes closing-ta
   assert.ok(oversizedUtf8.fenced.startsWith(expectedOpen));
   assert.ok(oversizedUtf8.fenced.endsWith(expectedClose));
   assert.strictEqual(oversizedUtf8.fenced.includes('\uFFFD'), false, 'UTF-8 truncation must not split code points');
+
+  // Obfuscated URL-encoded Figma token must be redacted
+  const urlEncToken = 'figd%5FTestLiteralToken1234567890';
+  const urlEncMeta = fenceFigmaPayloadWithMeta(`Bearer ${urlEncToken}`);
+  assert.ok(urlEncMeta.secretsRedacted >= 1);
+  assert.strictEqual(urlEncMeta.fenced.includes(urlEncToken), false);
+
+  // --fence --json preserves intact <untrusted_external_human_data>...</untrusted_external_human_data> within <= 8192B
+  const fenceTmpDir = makeTmpDir('hp-figma-fence-cli-');
+  try {
+    const medPath = path.join(fenceTmpDir, 'med.txt');
+    const bigPath = path.join(fenceTmpDir, 'big.txt');
+    fs.writeFileSync(medPath, 'A'.repeat(500), 'utf8');
+    fs.writeFileSync(bigPath, 'B'.repeat(20000), 'utf8');
+
+    const medCli = runFigmaCli(['--fence', medPath, '--json']);
+    assert.strictEqual(medCli.status, 0, medCli.stderr);
+    assert.ok(Buffer.byteLength(medCli.stdout, 'utf8') <= MAX_STDOUT_BYTES);
+    const medJson = JSON.parse(medCli.stdout);
+    assert.ok(medJson.fenced.startsWith(expectedOpen));
+    assert.ok(medJson.fenced.endsWith(expectedClose));
+    assert.strictEqual(medJson.truncated, false);
+    assert.strictEqual(medJson.bytes, Buffer.byteLength(medJson.fenced, 'utf8'));
+
+    const bigCli = runFigmaCli(['--fence', bigPath, '--json']);
+    assert.strictEqual(bigCli.status, 0, bigCli.stderr);
+    assert.ok(Buffer.byteLength(bigCli.stdout, 'utf8') <= MAX_STDOUT_BYTES);
+    const bigJson = JSON.parse(bigCli.stdout);
+    assert.ok(bigJson.fenced.startsWith(expectedOpen));
+    assert.ok(bigJson.fenced.endsWith(expectedClose));
+    assert.strictEqual(bigJson.truncated, true);
+    assert.strictEqual(bigJson.bytes, Buffer.byteLength(bigJson.fenced, 'utf8'));
+  } finally {
+    fs.rmSync(fenceTmpDir, { recursive: true, force: true });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -295,7 +376,7 @@ test('token parity diff flags hex/font/spacing drift against CSS and Brand Kit f
       'utf8'
     );
 
-    const brandEnv = { ...process.env, HIPSTER_BRANDS_DIR: brandsDir };
+    const brandEnv = makeCleanEnv({ HIPSTER_BRANDS_DIR: brandsDir });
     const driftedRes = runTokenParityDiff({
       figmaJsonPath: figmaDriftedPath,
       brandSlug: 'acme-studio',

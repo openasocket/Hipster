@@ -14,6 +14,7 @@ const {
   lintSvgContent,
   lintSvgPath,
   captureCliProof,
+  buildGeneratedVhsTape,
   fitResultWithinBudget,
   DEFAULT_CLI_PROOF_DIR,
   parseCliArgs,
@@ -320,6 +321,44 @@ test('SVG linter rejects hostile XML/XSS/XXE payloads while passing all assets/*
   assert.strictEqual(xxeRes.securityPass, false);
   assert.ok(xxeRes.findings.some((f) => f.rule === 'svg-forbidden-doctype-entity'));
 
+  // Hostile SMIL ;javascript:, bare DOCTYPE / <!GARBAGE>, <foreignObject>/<iframe srcdoc>, and <set attributeName="onload">
+  const smilJsRes = lintSvgContent(
+    '<svg xmlns="http://www.w3.org/2000/svg"><a href="#"><animate attributeName="href" values="#;javascript:alert(1)" dur="1s" fill="freeze"/></a></svg>',
+    'smil-js.svg'
+  );
+  assert.strictEqual(smilJsRes.pass, false);
+  assert.ok(smilJsRes.findings.some((f) => f.rule === 'svg-forbidden-uri'));
+
+  const bareDoctypeRes = lintSvgContent('<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>', 'bare-doctype.svg');
+  assert.strictEqual(bareDoctypeRes.pass, false);
+  assert.ok(bareDoctypeRes.findings.some((f) => f.rule === 'svg-forbidden-doctype-entity'));
+
+  const bogusDeclRes = lintSvgContent('<!GARBAGE ><svg xmlns="http://www.w3.org/2000/svg"/>', 'bogus-decl.svg');
+  assert.strictEqual(bogusDeclRes.pass, false);
+  assert.ok(bogusDeclRes.findings.some((f) => f.rule === 'svg-xml-malformed-decl'));
+
+  const foreignObjRes = lintSvgContent(
+    '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="100" height="100"><iframe xmlns="http://www.w3.org/1999/xhtml" srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"/></foreignObject></svg>',
+    'foreign-obj.svg'
+  );
+  assert.strictEqual(foreignObjRes.pass, false);
+  assert.ok(foreignObjRes.findings.some((f) => f.rule === 'svg-forbidden-element'));
+  assert.ok(foreignObjRes.findings.some((f) => f.rule === 'svg-forbidden-srcdoc'));
+
+  const smilOnRes = lintSvgContent(
+    '<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="onload" to="alert(1)"/></svg>',
+    'smil-on.svg'
+  );
+  assert.strictEqual(smilOnRes.pass, false);
+  assert.ok(smilOnRes.findings.some((f) => f.rule === 'svg-forbidden-event-handler'));
+
+  const smilEntityOnRes = lintSvgContent(
+    '<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="&#x6f;nload" to="alert(1)"/></svg>',
+    'smil-entity-on.svg'
+  );
+  assert.strictEqual(smilEntityOnRes.pass, false);
+  assert.ok(smilEntityOnRes.findings.some((f) => f.rule === 'svg-forbidden-event-handler'));
+
   const unescapedTextRes = lintSvgContent(
     '<svg xmlns="http://www.w3.org/2000/svg"><text>A & B</text></svg>',
     'unescaped-text.svg'
@@ -545,6 +584,38 @@ test('CLI proof capture persists verbatim logs under .local/live-glass/cli-proof
     assert.strictEqual(mockCalls[1].bin, '/mock/vhs');
     assert.strictEqual(mockCalls[2].bin, '/mock/asciinema');
     assert.strictEqual(mockCalls[2].args[0], 'rec');
+
+    // Reject newline injection in generated VHS .tape files
+    assert.throws(
+      () => buildGeneratedVhsTape('echo', ['ok\nEnter\nType "id"'], '/tmp/out.gif'),
+      { code: 'INVALID_ARGS' }
+    );
+
+    // Reject pre-planted symlink inside existing runDir before asciinema runs
+    const preRunDir = path.join(tmpDir, DEFAULT_CLI_PROOF_DIR, 'preplanted-sym');
+    fs.mkdirSync(preRunDir, { recursive: true });
+    const outsideCastTarget = path.join(tmpDir, 'outside-target.cast');
+    fs.writeFileSync(outsideCastTarget, 'untouched', 'utf8');
+    if (tryCreateSymlink(outsideCastTarget, path.join(preRunDir, 'session.cast'), 'file')) {
+      let asciinemaInvoked = false;
+      assert.throws(
+        () => captureCliProof({
+          cmd: 'node',
+          args: ['-v'],
+          root: tmpDir,
+          runId: 'preplanted-sym',
+          recorder: 'asciinema',
+          asciinemaBin: '/mock/asciinema',
+          includeDefaultDirs: false,
+          spawnSync() {
+            asciinemaInvoked = true;
+            return { status: 0, stdout: '', stderr: '' };
+          },
+        }),
+        { code: 'ESYMLINK' }
+      );
+      assert.strictEqual(asciinemaInvoked, false);
+    }
 
     // Containment: PATH_ESCAPE and ESYMLINK
     assert.throws(
