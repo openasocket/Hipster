@@ -111,7 +111,7 @@ test('flags dead-end ellipsis/line-clamp truncations without tooltip or ▸/▾ 
     '</style></head><body>',
     '  <div class="ell" title="Full text on hover">Short</div>',
     '  <div class="ell" aria-describedby="tip-1">Described</div><span id="tip-1" role="tooltip">Full text</span>',
-    '  <div data-tooltip="Full">Tooltip attr</div>',
+    '  <div class="truncate" data-tooltip="Full">Tooltip attr</div>',
     '  <div><span style="text-overflow: ellipsis; overflow: hidden;">Row</span><button type="button" aria-expanded="false">▸</button></div>',
     '  <details><summary>Details</summary><p class="truncate">Inside details disclosure</p></details>',
     '</body></html>',
@@ -160,6 +160,9 @@ test('flags #09090b + neon glow, sparkle pill badges, stacked/excessive blur, 3-
   assert.ok(kinds.has('slop-gratuitous-blur'));
   assert.ok(kinds.has('slop-three-card-grid'));
   assert.ok(kinds.has('slop-banned-font'));
+  const fontFindings = res.findings.filter((f) => f.kind === 'slop-banned-font');
+  assert.ok(fontFindings.some((f) => f.message.includes('Calibri')));
+  assert.ok(fontFindings.every((f) => !f.message.includes('"undefined"')));
 });
 
 // ---------------------------------------------------------------------------
@@ -307,6 +310,30 @@ test('rejects symlink inputs (ESYMLINK) and enforces <= 8192 UTF-8 byte JSON cap
     const parsedHuge = JSON.parse(hugeCli.stdout);
     assert.strictEqual(parsedHuge.pass, false);
     assert.ok(parsedHuge.counts.total >= 250);
+
+    // Multibyte UTF-8 budget check including trailing newline
+    const mbHtml = [
+      '<!DOCTYPE html><html><body>',
+      ...Array.from(
+        { length: 220 },
+        (_, i) => `<div id="日本語_🚀_${i}" style="text-overflow: ellipsis; overflow: hidden;">省略されたテキスト🚀 ${i}</div>`
+      ),
+      '</body></html>',
+    ].join('\n');
+    const mbReport = runSlopDensityAudit({ html: mbHtml, target: '日本語🚀.html', maxFindings: 220 });
+    const mbFitted = fitAuditWithinBudget(mbReport, MAX_STDOUT_BYTES - 1);
+    assert.ok(Buffer.byteLength(mbFitted.json + '\n', 'utf8') <= MAX_STDOUT_BYTES);
+
+    // Reject --out escaping --root
+    fs.writeFileSync(path.join(tmpDir, 'clean.html'), CLEAN_HTML, 'utf8');
+    const outEscapeCli = spawnSync(
+      process.execPath,
+      [SLOP_AUDIT_PATH, '--html', 'clean.html', '--root', tmpDir, '--out', '../../outside.json', '--json'],
+      { cwd: ROOT, env: makeCleanEnv(), encoding: 'utf8', timeout: 15000, shell: false }
+    );
+    assert.strictEqual(outEscapeCli.status, 1);
+    const outEscapeJson = JSON.parse(outEscapeCli.stdout);
+    assert.strictEqual(outEscapeJson.code, 'PATH_ESCAPE');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

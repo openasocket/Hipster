@@ -78,6 +78,30 @@ function makeError(code, message, extras = {}) {
   return err;
 }
 
+function assertNoConflictingPasswordStore(tokens, context) {
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = String(tokens[i] || '');
+    if (/^--password-store=/i.test(tok)) {
+      if (tok !== '--password-store=basic') {
+        throw makeError(
+          'CHROME_KEYCHAIN_FLAG_MISSING',
+          `Refusing ${context}: conflicting password-store flag "${scrubString(tok, 48)}" overrides --password-store=basic`,
+          { isSecurityError: true }
+        );
+      }
+    } else if (/^--password-store$/i.test(tok)) {
+      const next = i + 1 < tokens.length ? String(tokens[i + 1] || '') : '';
+      if (next !== 'basic') {
+        throw makeError(
+          'CHROME_KEYCHAIN_FLAG_MISSING',
+          `Refusing ${context}: conflicting --password-store value "${scrubString(next, 32)}" overrides --password-store=basic`,
+          { isSecurityError: true }
+        );
+      }
+    }
+  }
+}
+
 function assertChromeKeychainArgs(args, context = 'browser') {
   if (!Array.isArray(args)) {
     throw makeError(
@@ -94,6 +118,7 @@ function assertChromeKeychainArgs(args, context = 'browser') {
       { isSecurityError: true, missing }
     );
   }
+  assertNoConflictingPasswordStore(args, `${context} launch`);
   return args;
 }
 
@@ -110,6 +135,7 @@ function assertChromeFlagsString(flagsStr, context = 'chrome-flags') {
       { isSecurityError: true, missing }
     );
   }
+  assertNoConflictingPasswordStore(tokens, context);
   return tokens;
 }
 
@@ -423,7 +449,14 @@ function resolveArtifactRunDir({
   }
   const artifactRoot = path.resolve(resolvedRoot, rawArt);
   const insideRoot = isContainedInside(resolvedRoot, artifactRoot);
-  const stopDir = insideRoot ? resolvedRoot : null;
+  if (!insideRoot) {
+    throw makeError(
+      'PATH_ESCAPE',
+      'Refused artifact directory outside --root containment boundary',
+      { isSecurityError: true }
+    );
+  }
+  const stopDir = resolvedRoot;
 
   assertNoAncestorSymlinks(artifactRoot, 'live-glass artifact dir', stopDir);
   const artStat = assertNotSymlinkIfExists(artifactRoot, 'live-glass artifact dir');
@@ -1225,21 +1258,22 @@ function collectTopFindings(cellResults, analyzersSummary = {}, maxFindings = 16
 }
 
 function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
-  const pretty = JSON.stringify(summary, null, 2);
+  const safeSummary = scrubValue(summary);
+  const pretty = JSON.stringify(safeSummary, null, 2);
   if (Buffer.byteLength(pretty, 'utf8') <= maxBytes) {
-    return { json: pretty, bytes: Buffer.byteLength(pretty, 'utf8'), payload: summary };
+    return { json: pretty, bytes: Buffer.byteLength(pretty, 'utf8'), payload: safeSummary };
   }
 
-  const compact = JSON.stringify(summary);
+  const compact = JSON.stringify(safeSummary);
   if (Buffer.byteLength(compact, 'utf8') <= maxBytes) {
-    return { json: compact, bytes: Buffer.byteLength(compact, 'utf8'), payload: summary };
+    return { json: compact, bytes: Buffer.byteLength(compact, 'utf8'), payload: safeSummary };
   }
 
   const clone = {
-    ...summary,
-    analyzers: isPlainObject(summary.analyzers) ? { ...summary.analyzers } : {},
-    cells: Array.isArray(summary.cells) ? [...summary.cells] : [],
-    topFindings: Array.isArray(summary.topFindings) ? [...summary.topFindings] : [],
+    ...safeSummary,
+    analyzers: isPlainObject(safeSummary.analyzers) ? { ...safeSummary.analyzers } : {},
+    cells: Array.isArray(safeSummary.cells) ? [...safeSummary.cells] : [],
+    topFindings: Array.isArray(safeSummary.topFindings) ? [...safeSummary.topFindings] : [],
     truncated: true,
   };
 
@@ -1286,17 +1320,26 @@ function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
     if (len <= maxBytes) return { json: candidate, bytes: len, payload: clone };
   }
 
+  const compactMatrix = isPlainObject(safeSummary.matrix)
+    ? {
+        total: Number(safeSummary.matrix.total) || 0,
+        passed: Number(safeSummary.matrix.passed) || 0,
+        failed: Number(safeSummary.matrix.failed) || 0,
+        captured: Number(safeSummary.matrix.captured) || 0,
+      }
+    : { total: 0 };
+
   const minimal = {
     schemaVersion: SCHEMA_VERSION,
-    runId: String(summary.runId || ''),
-    ok: Boolean(summary.ok),
-    pass: Boolean(summary.pass),
-    driver: String(summary.driver || 'unknown'),
-    browserStatus: String(summary.browserStatus || 'unknown'),
-    artifactDir: String(summary.artifactDir || ''),
-    reportPath: String(summary.reportPath || ''),
-    matrix: isPlainObject(summary.matrix) ? summary.matrix : { total: 0 },
-    counts: isPlainObject(summary.counts) ? summary.counts : {},
+    runId: String(safeSummary.runId || ''),
+    ok: Boolean(safeSummary.ok),
+    pass: Boolean(safeSummary.pass),
+    driver: String(safeSummary.driver || 'unknown'),
+    browserStatus: String(safeSummary.browserStatus || 'unknown'),
+    artifactDir: String(safeSummary.artifactDir || ''),
+    reportPath: String(safeSummary.reportPath || ''),
+    matrix: compactMatrix,
+    counts: isPlainObject(safeSummary.counts) ? safeSummary.counts : {},
     truncated: true,
   };
   const minimalJson = JSON.stringify(minimal);

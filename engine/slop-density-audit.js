@@ -43,7 +43,7 @@ const SPARKLE_HYPE_RE = /\b(?:ai-powered|next-gen|introducing|powered by ai|supe
 const PILL_CLASS_RE = /\b(?:pill|badge|chip|eyebrow|tag|rounded-full)\b/i;
 
 const BANNED_FONT_DECL_RE = /(?:font-family|font|--font[a-z0-9_-]*)\s*:\s*[^;{}\n]*\b(calibri|aptos)\b/i;
-const BANNED_FONT_URL_RE = /(?:family=|[?&]font=)(?:[^"'&\s>]*\b(?:calibri|aptos)\b)/i;
+const BANNED_FONT_URL_RE = /(?:family=|[?&]font=)(?:[^"'&\s>]*\b(calibri|aptos)\b)/i;
 
 const PRIMARY_CTA_CLASS_RE = /^(?:btn-primary|button-primary|cta-primary|primary-btn|primary-cta|primary|is-primary|ant-btn-primary|MuiButton-containedPrimary)$/i;
 const EXPANDER_GLYPH_RE = /(?:▸|▾|&#9656;|&#x25b8;|&rtrif;|&#9662;|&#x25be;|&dtrif;)/i;
@@ -1485,8 +1485,12 @@ function main(argv = process.argv.slice(2)) {
     if (opts.out) {
       const rootDir = path.resolve(opts.root || process.cwd());
       const outAbs = path.resolve(rootDir, opts.out);
-      const stopDir = isContainedInside(rootDir, outAbs) ? rootDir : null;
-      writeAtomicNoFollow(outAbs, JSON.stringify(scrubValue(report), null, 2) + '\n', 'slop-density report', 0o600, stopDir);
+      if (!isContainedInside(rootDir, outAbs)) {
+        throw makeError('PATH_ESCAPE', 'Refused --out path outside --root containment boundary', {
+          isSecurityError: true,
+        });
+      }
+      writeAtomicNoFollow(outAbs, JSON.stringify(scrubValue(report), null, 2) + '\n', 'slop-density report', 0o600, rootDir);
     }
   } catch (err) {
     const code = (err && err.code) ? err.code : 'SLOP_AUDIT_ERROR';

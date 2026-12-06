@@ -48,6 +48,7 @@ const DEFAULT_MAX_DIFF_PERCENT = 0.1;
 const MAX_PNG_BYTES = 32 * 1024 * 1024;
 const MAX_LIGHTHOUSE_JSON_BYTES = 16 * 1024 * 1024;
 const READ_CHUNK_BYTES = 65536;
+const SAFE_CELL_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const IMPACT_ORDER = Object.freeze({
   critical: 4,
   serious: 3,
@@ -63,6 +64,36 @@ function makeError(code, message, extras = {}) {
   return err;
 }
 
+function isContainedInside(parentDir, candidatePath) {
+  const rel = path.relative(path.resolve(parentDir), path.resolve(candidatePath));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function assertSafeCellId(cellId, context = 'cell') {
+  const raw = typeof cellId === 'string' ? cellId : '';
+  if (!raw || raw.includes('\0') || raw.includes('/') || raw.includes('\\') || raw.includes('..') || !SAFE_CELL_ID_RE.test(raw)) {
+    throw makeError(
+      'INVALID_CELL_ID',
+      `Refusing ${context}: invalid cell id "${scrubString(raw, 48)}"`,
+      { isSecurityError: true }
+    );
+  }
+  return raw;
+}
+
+function assertContainedPath(parentDir, candidatePath, context = 'artifact') {
+  const resolvedParent = path.resolve(parentDir);
+  const resolvedCandidate = path.resolve(candidatePath);
+  if (!isContainedInside(resolvedParent, resolvedCandidate)) {
+    throw makeError(
+      'PATH_ESCAPE',
+      `Refusing ${context}: path escapes containment directory`,
+      { isSecurityError: true }
+    );
+  }
+  return resolvedCandidate;
+}
+
 function assertChromeFlagsString(flagsStr, context = 'lighthouse') {
   const tokens = String(flagsStr || '')
     .trim()
@@ -75,6 +106,27 @@ function assertChromeFlagsString(flagsStr, context = 'lighthouse') {
       `Refusing ${context}: missing mandatory Chrome keychain flag(s) in --chrome-flags: ${missing.join(', ')}`,
       { isSecurityError: true, missing }
     );
+  }
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = String(tokens[i] || '');
+    if (/^--password-store=/i.test(tok)) {
+      if (tok !== '--password-store=basic') {
+        throw makeError(
+          'CHROME_KEYCHAIN_FLAG_MISSING',
+          `Refusing ${context}: conflicting password-store flag "${scrubString(tok, 48)}" overrides --password-store=basic`,
+          { isSecurityError: true }
+        );
+      }
+    } else if (/^--password-store$/i.test(tok)) {
+      const next = i + 1 < tokens.length ? String(tokens[i + 1] || '') : '';
+      if (next !== 'basic') {
+        throw makeError(
+          'CHROME_KEYCHAIN_FLAG_MISSING',
+          `Refusing ${context}: conflicting --password-store value "${scrubString(next, 32)}" overrides --password-store=basic`,
+          { isSecurityError: true }
+        );
+      }
+    }
   }
   return tokens;
 }
@@ -354,14 +406,19 @@ async function runAxeAccessibilityAudit(options = {}) {
         const { counts, topViolations } = summarizeAxeViolations(violations, maxItems);
         let artifact = null;
         if (runDir && cell && cell.id) {
+          const safeCellId = assertSafeCellId(cell.id, 'axe report');
           const relArtifact = runRelDir
-            ? `${String(runRelDir).replace(/\\/g, '/').replace(/\/+$/, '')}/analyzers/axe-${cell.id}.json`
-            : `analyzers/axe-${cell.id}.json`;
-          const absArtifact = path.join(runDir, 'analyzers', `axe-${cell.id}.json`);
+            ? `${String(runRelDir).replace(/\\/g, '/').replace(/\/+$/, '')}/analyzers/axe-${safeCellId}.json`
+            : `analyzers/axe-${safeCellId}.json`;
+          const absArtifact = assertContainedPath(
+            runDir,
+            path.join(runDir, 'analyzers', `axe-${safeCellId}.json`),
+            `axe report (${safeCellId})`
+          );
           writeAtomicNoFollow(
             absArtifact,
-            JSON.stringify({ cell: cell.id, engine: 'axe-core', version: axe.version, counts, violations: scrubValue(violations) }, null, 2) + '\n',
-            `axe report (${cell.id})`,
+            JSON.stringify({ cell: safeCellId, engine: 'axe-core', version: axe.version, counts, violations: scrubValue(violations) }, null, 2) + '\n',
+            `axe report (${safeCellId})`,
             0o600,
             stopDir
           );
@@ -379,7 +436,10 @@ async function runAxeAccessibilityAudit(options = {}) {
           artifact,
         };
       }
-    } catch {
+    } catch (err) {
+      if (err && (err.isSecurityError || err.code === 'ESYMLINK' || err.code === 'INVALID_CELL_ID' || err.code === 'PATH_ESCAPE')) {
+        throw err;
+      }
       // Fall back cleanly to LIVE_GLASS_AUDIT_SCRIPT + static UX/a11y audit.
     }
   }
@@ -486,11 +546,24 @@ function buildLighthouseArgs({
 
   for (const extra of Array.isArray(extraArgs) ? extraArgs : []) {
     const val = String(extra || '').trim();
-    if (val) args.push(val);
+    if (!val) continue;
+    if (/^--chrome-flags(?:=|$)/i.test(val)) {
+      throw makeError(
+        'CHROME_KEYCHAIN_FLAG_MISSING',
+        'Refusing lighthouse extraArgs override of --chrome-flags; pass chromeFlags option instead',
+        { isSecurityError: true }
+      );
+    }
+    args.push(val);
   }
 
-  const chromeFlagArg = args.find((a) => a.startsWith('--chrome-flags='));
-  assertChromeFlagsString(chromeFlagArg ? chromeFlagArg.slice('--chrome-flags='.length) : '', 'lighthouse');
+  const chromeFlagArgs = args.filter((a) => /^--chrome-flags(?:=|$)/i.test(a));
+  if (chromeFlagArgs.length === 0) {
+    assertChromeFlagsString('', 'lighthouse');
+  }
+  for (const flagArg of chromeFlagArgs) {
+    assertChromeFlagsString(flagArg.slice('--chrome-flags='.length), 'lighthouse');
+  }
 
   return args;
 }
@@ -615,6 +688,7 @@ function runLighthouseAudit(options = {}) {
   assertNoAncestorSymlinks(outputPath, 'lighthouse output', stopDir);
   assertNotSymlinkIfExists(outputPath, 'lighthouse output');
   fs.mkdirSync(path.dirname(outputPath), { recursive: true, mode: 0o700 });
+  assertNoAncestorSymlinks(outputPath, 'lighthouse output', stopDir);
 
   const args = buildLighthouseArgs({
     targetUrl,
@@ -1020,12 +1094,20 @@ function runPixelDiffAudit(options = {}) {
     throw makeError('INVALID_ARTIFACT_DIR', 'live-glass diffs path exists and is not a directory');
   }
 
+  const resolvedRunDir = path.resolve(runDir);
   const captured = [];
   for (const cell of Array.isArray(cellResults) ? cellResults : []) {
     if (!cell || cell.screenshotStatus !== 'captured') continue;
-    const shotAbs = cell.screenshotAbs || path.join(runDir, 'screenshots', `${cell.id}.png`);
-    if (fs.existsSync(shotAbs)) {
-      captured.push({ id: cell.id, shotAbs });
+    const safeCellId = assertSafeCellId(cell.id, 'pixel-diff');
+    const shotAbs = assertContainedPath(
+      resolvedRunDir,
+      cell.screenshotAbs || path.join(resolvedRunDir, 'screenshots', `${safeCellId}.png`),
+      `screenshot (${safeCellId})`
+    );
+    assertNoAncestorSymlinks(shotAbs, `screenshot (${safeCellId})`, stopDir);
+    const shotStat = assertNotSymlinkIfExists(shotAbs, `screenshot (${safeCellId})`);
+    if (shotStat && shotStat.isFile()) {
+      captured.push({ id: safeCellId, shotAbs });
     }
   }
 
@@ -1061,8 +1143,16 @@ function runPixelDiffAudit(options = {}) {
   const diffs = [];
 
   for (const entry of captured) {
-    const baselineAbs = path.join(resolvedBaselinesDir, `${entry.id}.png`);
-    const diffAbs = path.join(diffsDir, `${entry.id}.diff.png`);
+    const baselineAbs = assertContainedPath(
+      resolvedBaselinesDir,
+      path.join(resolvedBaselinesDir, `${entry.id}.png`),
+      `baseline (${entry.id})`
+    );
+    const diffAbs = assertContainedPath(
+      diffsDir,
+      path.join(diffsDir, `${entry.id}.diff.png`),
+      `diff (${entry.id})`
+    );
     const diffRel = runRelDir
       ? `${String(runRelDir).replace(/\\/g, '/').replace(/\/+$/, '')}/diffs/${entry.id}.diff.png`
       : `diffs/${entry.id}.diff.png`;
@@ -1077,6 +1167,7 @@ function runPixelDiffAudit(options = {}) {
     if (!baselineStat) {
       if (updateBaselines !== false) {
         fs.mkdirSync(resolvedBaselinesDir, { recursive: true, mode: 0o700 });
+        assertNoAncestorSymlinks(baselineAbs, `baseline (${entry.id})`, stopDir);
         safeCopyFile(entry.shotAbs, baselineAbs, MAX_PNG_BYTES, `baseline (${entry.id})`, 0o600, stopDir);
         created += 1;
         diffs.push({ cell: entry.id, status: 'baseline-created', diffPixels: 0, diffPercent: 0, diffImage: null });
@@ -1088,6 +1179,7 @@ function runPixelDiffAudit(options = {}) {
 
     if (odiffBin) {
       fs.mkdirSync(diffsDir, { recursive: true, mode: 0o700 });
+      assertNoAncestorSymlinks(diffAbs, `diff (${entry.id})`, stopDir);
       const res = spawnFn(
         odiffBin,
         [baselineAbs, entry.shotAbs, diffAbs, '--threshold', String(threshold)],
@@ -1186,6 +1278,7 @@ function runPixelDiffAudit(options = {}) {
 
       if (diffPixels > 0) {
         fs.mkdirSync(diffsDir, { recursive: true, mode: 0o700 });
+        assertNoAncestorSymlinks(diffAbs, `diff (${entry.id})`, stopDir);
         writeAtomicNoFollow(diffAbs, pmInfo.PNG.sync.write(diffPng), `diff (${entry.id})`, 0o600, stopDir);
         diffImage = diffRel;
       }
@@ -1235,6 +1328,65 @@ function runPixelDiffAudit(options = {}) {
 // ---------------------------------------------------------------------------
 // 5. Keyboard Navigation, Focus-Trap & Reduced-Motion Audit
 // ---------------------------------------------------------------------------
+
+function extractReducedMotionBlocks(cssText) {
+  const src = String(cssText || '');
+  const headRe = /@media\s*\([^)]*prefers-reduced-motion\s*:\s*reduce[^)]*\)\s*\{/gi;
+  const blocks = [];
+  let m;
+  while ((m = headRe.exec(src)) !== null) {
+    let idx = m.index + m[0].length;
+    const bodyStart = idx;
+    let depth = 1;
+    let inString = null;
+    let inComment = false;
+    while (idx < src.length && depth > 0) {
+      const ch = src[idx];
+      const next = src[idx + 1];
+      if (inComment) {
+        if (ch === '*' && next === '/') {
+          inComment = false;
+          idx += 2;
+          continue;
+        }
+        idx += 1;
+        continue;
+      }
+      if (inString) {
+        if (ch === '\\') {
+          idx += 2;
+          continue;
+        }
+        if (ch === inString) {
+          inString = null;
+        }
+        idx += 1;
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        inComment = true;
+        idx += 2;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        inString = ch;
+        idx += 1;
+        continue;
+      }
+      if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          blocks.push(src.slice(bodyStart, idx));
+          break;
+        }
+      }
+      idx += 1;
+    }
+  }
+  return blocks;
+}
 
 function auditStaticKeyboardFocusAndMotion(html, env = process.env, { maxStops = DEFAULT_MAX_TAB_STOPS, maxIssues = 10 } = {}) {
   const content = String(html || '');
@@ -1373,11 +1525,7 @@ function auditStaticKeyboardFocusAndMotion(html, env = process.env, { maxStops =
   let reducedMotionPass = true;
   const hasAnimations = /(?:@keyframes\b|\banimation(?:-duration)?\s*:(?!\s*none\b)|\btransition(?:-duration)?\s*:(?!\s*none\b))/i.test(content);
   if (hasAnimations) {
-    const rmBlockRe = /@media\s*\([^)]*prefers-reduced-motion\s*:\s*reduce[^)]*\)\s*\{([\s\S]*?\})\s*\}/gi;
-    const rmBlocks = [];
-    while ((m = rmBlockRe.exec(cssText)) !== null) {
-      rmBlocks.push(m[1] || '');
-    }
+    const rmBlocks = extractReducedMotionBlocks(cssText);
     if (rmBlocks.length === 0) {
       reducedMotionPass = false;
       pushIssue(

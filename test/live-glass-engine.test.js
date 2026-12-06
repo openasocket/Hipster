@@ -299,6 +299,40 @@ test('mandatory --use-mock-keychain and --password-store=basic enforced across P
     () => assertChromeFlagsString('--headless=new --password-store=basic', 'lighthouse'),
     { code: 'CHROME_KEYCHAIN_FLAG_MISSING', isSecurityError: true }
   );
+  assert.throws(
+    () => assertChromeKeychainArgs(['--headless=new', '--use-mock-keychain', '--password-store=basic', '--password-store=gnome'], 'playwright'),
+    { code: 'CHROME_KEYCHAIN_FLAG_MISSING', isSecurityError: true }
+  );
+  assert.throws(
+    () => buildPlaywrightLaunchArgs(['--password-store=gnome']),
+    { code: 'CHROME_KEYCHAIN_FLAG_MISSING', isSecurityError: true }
+  );
+  assert.throws(
+    () => buildCdpChromeArgs({ debugPort: 9222, profileDir: '/tmp/hp-cdp-prof', extraArgs: ['--password-store=kwallet'] }),
+    { code: 'CHROME_KEYCHAIN_FLAG_MISSING', isSecurityError: true }
+  );
+  assert.throws(
+    () => assertChromeFlagsString('--headless=new --use-mock-keychain --password-store=basic --password-store=detect', 'lighthouse'),
+    { code: 'CHROME_KEYCHAIN_FLAG_MISSING', isSecurityError: true }
+  );
+  assert.throws(
+    () =>
+      buildLighthouseArgs({
+        targetUrl: 'http://127.0.0.1:4100/',
+        outputPath: '/tmp/lh.json',
+        extraArgs: ['--chrome-flags=--headless=new'],
+      }),
+    { code: 'CHROME_KEYCHAIN_FLAG_MISSING', isSecurityError: true }
+  );
+  assert.throws(
+    () =>
+      buildLighthouseArgs({
+        targetUrl: 'http://127.0.0.1:4100/',
+        outputPath: '/tmp/lh.json',
+        extraArgs: ['--chrome-flags', '--headless=new'],
+      }),
+    { code: 'CHROME_KEYCHAIN_FLAG_MISSING', isSecurityError: true }
+  );
 
   const lhArgs = buildLighthouseArgs({
     targetUrl: 'http://127.0.0.1:4100/',
@@ -391,6 +425,10 @@ test('CREW_PORT_BASE worktree isolation fails closed outside 20-port slot and pe
   });
   assert.throws(() => assertWorktreeTargetAllowed('http://127.0.0.1:4120/', env), {
     code: 'WORKTREE_PORT_ISOLATION',
+  });
+  assert.throws(() => assertWorktreeTargetAllowed('http://[::1]:3000/', env), {
+    code: 'WORKTREE_PORT_ISOLATION',
+    isSecurityError: true,
   });
 
   const okStart = assertWorktreeTargetAllowed('http://127.0.0.1:4100/', env);
@@ -539,6 +577,49 @@ test('20-cell matrix planner is deterministic, persists sanitized artifacts, and
       }
     } finally {
       fs.rmSync(symArtRoot, { recursive: true, force: true });
+    }
+
+    // Root containment & cell.id / dangling-symlink rejection
+    assert.throws(
+      () => resolveArtifactRunDir({ root: tmpDir, artifactDir: '../../outside', runId: 'escape' }),
+      { code: 'PATH_ESCAPE', isSecurityError: true }
+    );
+    await assert.rejects(
+      () =>
+        runAxeAccessibilityAudit({
+          html: CLEAN_HTML,
+          axeModule: { source: 'window.axe = { run: async () => ({ violations: [] }) };', version: '1.0.0' },
+          page: makeCompliantMockPage(),
+          cell: { id: '../escape', viewport: { id: 'desktop' } },
+          runDir: path.join(tmpDir, 'axe-run'),
+        }),
+      { code: 'INVALID_CELL_ID', isSecurityError: true }
+    );
+    assert.throws(
+      () =>
+        runPixelDiffAudit({
+          cellResults: [{ id: '../../outside/pwn', screenshotStatus: 'captured' }],
+          runDir,
+          baselinesDir: path.join(tmpDir, 'baselines-safe'),
+          stopDir: tmpDir,
+        }),
+      { code: 'INVALID_CELL_ID', isSecurityError: true }
+    );
+
+    const danglingShotRunDir = path.join(tmpDir, '.local', 'live-glass', 'dangling-shot');
+    fs.mkdirSync(path.join(danglingShotRunDir, 'screenshots'), { recursive: true });
+    const danglingShot = path.join(danglingShotRunDir, 'screenshots', 'populated__desktop__light.png');
+    if (tryCreateSymlink(path.join(outsideDir, 'missing-target.png'), danglingShot, 'file')) {
+      assert.throws(
+        () =>
+          runPixelDiffAudit({
+            cellResults: [{ id: 'populated__desktop__light', screenshotStatus: 'captured' }],
+            runDir: danglingShotRunDir,
+            baselinesDir: path.join(tmpDir, '.local', 'live-glass', 'baselines'),
+            stopDir: tmpDir,
+          }),
+        { code: 'ESYMLINK' }
+      );
     }
 
     // Symlinked baselines dir in runPixelDiffAudit
@@ -934,6 +1015,22 @@ test('runKeyboardFocusAndMotionAudit flags missing :focus-visible, focus traps, 
   assert.ok(compliantStatic.apgPatternsChecked.includes('apg-dialog-modal'));
   assert.ok(compliantStatic.apgPatternsChecked.includes('apg-disclosure'));
 
+  // Multi-rule @media (prefers-reduced-motion: reduce) block must pass static audit
+  const multiRuleMotionHtml = [
+    '<!DOCTYPE html><html><head><style>',
+    '  .a { animation: fade 200ms ease; }',
+    '  .b { transition: opacity 200ms ease; }',
+    '  :focus-visible { outline: 2px solid #1d4ed8; }',
+    '  @media (prefers-reduced-motion: reduce) {',
+    '    .a { animation: none; }',
+    '    .b { transition: none; }',
+    '  }',
+    '</style></head><body><button type="button">OK</button></body></html>',
+  ].join('\n');
+  const multiRuleStatic = await runKeyboardFocusAndMotionAudit({ html: multiRuleMotionHtml });
+  assert.strictEqual(multiRuleStatic.reducedMotion.pass, true);
+  assert.strictEqual(multiRuleStatic.pass, true);
+
   // Static non-compliant failures
   const badStaticHtml = [
     '<!DOCTYPE html><html><head><style>',
@@ -1063,6 +1160,30 @@ test('compact JSON proof output stays <= 8192 UTF-8 bytes even with 200+ synthet
   assert.strictEqual(parsed.truncated, true);
   assert.strictEqual(parsed.runId, 'budget-stress-250');
   assert.strictEqual(parsed.reportPath, '.local/live-glass/budget-stress-250/report.json');
+
+  // Scrubbing + multibyte UTF-8 + huge matrix.states stress inside fitProofWithinBudget
+  const secretMbSummary = {
+    ...bloatedSummary,
+    runId: 'sk-1234567890abcdef1234567890',
+    targetLabel: '日本語🚀fixture.html',
+    matrix: {
+      total: 500,
+      passed: 0,
+      failed: 500,
+      captured: 0,
+      states: Array.from({ length: 500 }, (_, i) => `state_日本語_🚀_${i}`),
+    },
+    topFindings: Array.from({ length: 220 }, (_, idx) => ({
+      severity: 'error',
+      cell: `cell_${idx}`,
+      kind: 'multibyte-violation',
+      line: idx + 1,
+      message: `日本語メッセージ🚀 ${idx} sk-1234567890abcdef1234567890`,
+    })),
+  };
+  const fittedSecret = fitProofWithinBudget(secretMbSummary, MAX_STDOUT_BYTES - 1);
+  assert.ok(Buffer.byteLength(fittedSecret.json + '\n', 'utf8') <= MAX_STDOUT_BYTES);
+  assert.strictEqual(fittedSecret.json.includes('sk-1234567890abcdef1234567890'), false);
 
   // End-to-end CLI check with 240 violations in HTML
   const tmpDir = makeTmpDir('hp-lg-budget-');
