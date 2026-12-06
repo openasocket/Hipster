@@ -53,6 +53,12 @@ Audit or craft any website, landing page, application screen, PowerPoint deck (`
    - When a brand drift, truncation blind spot, AI-slop pattern, missing state, unstyled/transparent overlay, or `a11y` defect is found, search sibling slides, pages, views, template generators, and every sibling tooltip/popover/dropdown/menu call site for the same pattern and list/fix all variants.
    - Prefer running `hipster-verifier` on a **different model family** than the UI builder when `>= 2` families are configured. Record structured failure context (`Expected · Saw · Fence · Dead Ends[]`) on any rejection, keep verified sibling slices frozen, and hard-cap UX review↔fix loops at **max 3 rounds** before escalating a single `[CREW-PUSHBACK]` card.
 
+## On-Demand Audit & Dataset Engines
+
+- **Offline WCAG/APCA/ARIA rules:** `node engine/datasets.js --query <term> --json` (reads synced `$CREW_CONFIG_DIR/datasets/wcag-apca-aria` or built-in offline fallback).
+- **AI-slop, density & truncation gate:** `node engine/slop-density-audit.js --html <file.html> --json` for Hick/Miller density, anti-slop heuristics, and `▸`/`▾` escape-hatch checks.
+- **Figma token parity:** `node engine/figma-parity.js --diff --figma-json <file.json> --tokens <css-or-brand-json> --json` (and `--validate-template mcp/figma-readonly.template.json --json`).
+
 ## Output
 
 Start with:

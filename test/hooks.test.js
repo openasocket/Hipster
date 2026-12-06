@@ -269,6 +269,146 @@ test('Live-Glass Browser, Mobile, and Desktop environment detection and verifica
   assert.strictEqual(mobileRes.warnings.length, 10);
 });
 
+test('Phase 4 tooling & dataset discovery in hooks/glass.js and on-demand skill pointers', () => {
+  const rootTmp = tmpState();
+  try {
+    const binDir = path.join(rootTmp, 'bin');
+    const homeDir = path.join(rootTmp, 'home');
+    const cfgHome = path.join(rootTmp, 'xdg');
+    const crewDir = path.join(rootTmp, 'crew');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(homeDir, { recursive: true });
+    fs.mkdirSync(cfgHome, { recursive: true });
+
+    const makeStub = (name) => {
+      if (process.platform === 'win32') {
+        fs.writeFileSync(path.join(binDir, `${name}.cmd`), '@echo off\r\nexit /b 0\r\n', 'utf8');
+      } else {
+        const fp = path.join(binDir, name);
+        fs.writeFileSync(fp, '#!/bin/sh\nexit 0\n', 'utf8');
+        fs.chmodSync(fp, 0o755);
+      }
+    };
+
+    const allTools = ['playwright', 'lighthouse', 'svgo', 'odiff', 'vhs', 'asciinema', 'pdftoppm', 'soffice', 'crew'];
+    for (const tool of allTools) makeStub(tool);
+
+    const env = {
+      HOME: homeDir,
+      USERPROFILE: homeDir,
+      XDG_CONFIG_HOME: cfgHome,
+      CREW_CONFIG_DIR: crewDir,
+      PATH: binDir,
+      ...(process.platform === 'win32' ? { PATHEXT: '.CMD;.EXE;.BAT' } : {}),
+    };
+
+    // Read-only: must not create CREW_CONFIG_DIR or environment.json
+    const tooling = detectGlassTooling(env);
+    assert.strictEqual(fs.existsSync(crewDir), false, 'detectGlassTooling must stay read-only without creating CREW_CONFIG_DIR');
+    assert.strictEqual(fs.existsSync(path.join(cfgHome, 'hipster', 'environment.json')), false);
+    for (const tool of allTools) {
+      assert.strictEqual(tooling.tools[tool], true, `expected tools.${tool} === true`);
+    }
+    assert.strictEqual(tooling.browser.playwright, true);
+    assert.strictEqual(tooling.browser.lighthouse, true);
+    assert.strictEqual(tooling.datasets.wcagApcaAria, false);
+
+    // Lean summary omits datasets when unsynced
+    const noDsSummary = formatToolingSummaryLine(env);
+    assert.match(noDsSummary, /\| tools: playwright\+lighthouse\+svgo\+odiff\+vhs\+asciinema\+pdftoppm\+soffice\+crew\]$/);
+    assert.ok(!noDsSummary.includes('datasets:'), 'unsynced dataset must not bloat summary line');
+
+    // Performance check on clean PATH (< 10ms typical; generous 50ms CI guard with warm-up)
+    detectGlassTooling(env);
+    const t0 = performance.now();
+    detectGlassTooling(env);
+    const elapsedMs = performance.now() - t0;
+    assert.ok(elapsedMs < 50, `expected fast PATH/stat detection (< 50ms CI ceiling), got ${elapsedMs.toFixed(2)}ms`);
+
+    // libreoffice alias maps to tools.soffice === true
+    const libreBinDir = path.join(rootTmp, 'libre-bin');
+    fs.mkdirSync(libreBinDir, { recursive: true });
+    if (process.platform === 'win32') {
+      fs.writeFileSync(path.join(libreBinDir, 'libreoffice.cmd'), '@echo off\r\nexit /b 0\r\n', 'utf8');
+    } else {
+      const lfp = path.join(libreBinDir, 'libreoffice');
+      fs.writeFileSync(lfp, '#!/bin/sh\nexit 0\n', 'utf8');
+      fs.chmodSync(lfp, 0o755);
+    }
+    const libreTooling = detectGlassTooling({ ...env, PATH: libreBinDir });
+    assert.strictEqual(libreTooling.tools.soffice, true);
+
+    // Synced dataset detection: empty -> false, populated -> true, symlink -> false
+    const dsDir = path.join(crewDir, 'datasets', 'wcag-apca-aria');
+    fs.mkdirSync(dsDir, { recursive: true });
+    const currentFile = path.join(dsDir, 'current.json');
+    fs.writeFileSync(currentFile, '', 'utf8');
+    assert.strictEqual(detectGlassTooling(env).datasets.wcagApcaAria, false, '0-byte current.json must report false');
+
+    fs.writeFileSync(currentFile, '{"version":"1.0.0"}\n', 'utf8');
+    const withDs = detectGlassTooling(env);
+    assert.strictEqual(withDs.datasets.wcagApcaAria, true);
+
+    const summary = formatToolingSummaryLine(env);
+    assert.match(summary, /Live-Glass Tooling \[browser: vm\.Script/);
+    assert.match(summary, /tools: playwright\+lighthouse\+svgo\+odiff\+vhs\+asciinema\+pdftoppm\+soffice\+crew/);
+    assert.match(summary, /datasets: wcag-apca-aria\]/);
+
+    // Backfills tools/datasets when an older cached environment.json lacks them
+    const envJsonPath = path.join(cfgHome, 'hipster', 'environment.json');
+    fs.mkdirSync(path.dirname(envJsonPath), { recursive: true });
+    fs.writeFileSync(envJsonPath, JSON.stringify({ browser: { vmScript: true }, mobile: {}, desktop: {} }), 'utf8');
+    const backfilledSummary = formatToolingSummaryLine(env);
+    assert.match(backfilledSummary, /tools: playwright\+/);
+    assert.match(backfilledSummary, /datasets: wcag-apca-aria\]/);
+
+    if (process.platform !== 'win32') {
+      const symLink = path.join(dsDir, 'current-sym.json');
+      fs.writeFileSync(symLink, '{"version":"1.0.0"}\n', 'utf8');
+      fs.unlinkSync(currentFile);
+      fs.symlinkSync(symLink, currentFile);
+      assert.strictEqual(detectGlassTooling(env).datasets.wcagApcaAria, false, 'symlinked current.json must fail closed');
+    }
+
+    // Skill context-cost invariants + on-demand engine pointers
+    const repoRoot = path.resolve(__dirname, '..');
+    const skillChecks = [
+      {
+        name: 'hipster-verify',
+        pointers: ['engine/live-glass.js', 'engine/contrast-svg-cli.js', 'engine/doc-visual-audit.js'],
+      },
+      {
+        name: 'hipster-ux',
+        pointers: ['engine/datasets.js', 'engine/slop-density-audit.js', 'engine/figma-parity.js'],
+      },
+      {
+        name: 'hipster-dx',
+        pointers: ['scripts/install-tools.js --check'],
+      },
+    ];
+    for (const sc of skillChecks) {
+      const skillPath = path.join(repoRoot, 'skills', sc.name, 'SKILL.md');
+      const yamlPath = path.join(repoRoot, 'skills', sc.name, 'agents', 'openai.yaml');
+      const raw = fs.readFileSync(skillPath, 'utf8');
+      assert.ok(Buffer.byteLength(raw, 'utf8') <= 24576, `${sc.name}/SKILL.md exceeds 24 KiB`);
+      const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      assert.ok(fm, `${sc.name}/SKILL.md missing frontmatter`);
+      assert.match(fm[1], /^disable-model-invocation:\s*true$/m);
+      const descMatch = fm[1].match(/^description:\s*(.+)$/m);
+      assert.ok(descMatch, `${sc.name}/SKILL.md missing single-line description`);
+      const desc = descMatch[1].trim().replace(/^["']|["']$/g, '');
+      assert.ok(Buffer.byteLength(desc, 'utf8') <= 140, `${sc.name}/SKILL.md description > 140 UTF-8 bytes`);
+      const oai = fs.readFileSync(yamlPath, 'utf8');
+      assert.match(oai, /allow_implicit_invocation:\s*false/);
+      for (const ptr of sc.pointers) {
+        assert.ok(raw.includes(ptr), `${sc.name}/SKILL.md missing on-demand pointer "${ptr}"`);
+      }
+    }
+  } finally {
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
 test('Local user taste profile (~/.config/hipster/taste-profile.json), censorship, /hipster taste commands, and anti-rut detection', () => {
   const dir = tmpState();
   const cfgHome = tmpState();

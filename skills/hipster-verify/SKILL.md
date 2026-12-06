@@ -50,6 +50,12 @@ Verify that user-facing websites, HTML templates, web apps, corporate deliverabl
    - Execute real CLI entry points (`node scripts/install-all.js --dry-run`, `npm test`, and subcommands) in the isolated worktree, verify exit code `0`, and paste verbatim stdout/stderr + exit code into `[HIPSTER-VERIFIED]`.
    - Record the sanitized proof summary in `.hipster.json` (`glassStatus`, `liveProofs`).
 
+## On-Demand Verification Engines
+
+- **Live-glass matrix:** `node engine/live-glass.js --html <file.html> --json` (or `--url http://127.0.0.1:${CREW_PORT_BASE}/... --json`) for 5-state × desktop/mobile × light/dark verification (`<= 8 KiB` JSON).
+- **Contrast, SVG & CLI proof:** `node engine/contrast-svg-cli.js --contrast <fg> <bg> --json`, `--lint-svg <path> --json`, or `--cli-proof --cmd <bin> --args-json '[...]' --json`.
+- **Rendered deck/doc gate:** `node engine/doc-visual-audit.js <file.pptx|docx|pdf> --json` for brand adherence plus rendered blank-page and margin-clipping checks.
+
 ## Mandatory Sign-Off Envelope
 
 End every verification reply with raw verbatim proof (pasted, not summarized):

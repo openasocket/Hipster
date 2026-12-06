@@ -22,6 +22,10 @@ Audit or refine CLI entry points, installer scripts, error messages, and documen
 4. **Documentation Truth Parity.**
    - Cross-check `README.md`, `SPEC.md`, `AGENTS.md`, and inline `--help` strings against the real code and `package.json` scripts so every documented command, flag, and file path works verbatim when copy-pasted.
 
+## On-Demand Local Tooling Check
+
+- **Optional CLI status & plan:** `node scripts/install-tools.js --check` (or `--dry-run --json`) to inspect installed vs. missing local browser, SVG, CLI-proof, and doc-rendering tools without auto-installing.
+
 ## Output
 
 Start with:

@@ -10,7 +10,7 @@ const vm = require('vm');
 const http = require('http');
 const { createHash } = require('crypto');
 const { execFileSync, spawn, spawnSync } = require('child_process');
-const { CREW_PIPELINE_ORDER, CREW_STORE_FILES, loadPersonaRegistry } = require('./ensemble');
+const { CREW_PIPELINE_ORDER, CREW_STORE_FILES, loadPersonaRegistry, getCrewConfigDir } = require('./ensemble');
 const {
   normalizePersona,
   personaDisplayName,
@@ -28,6 +28,7 @@ const {
   resolveWinPathExts,
   readRegularFileBounded,
   assertNoAncestorSymlinks,
+  assertNotSymlinkIfExists,
   appendNoFollow,
   isPlainObject,
 } = require('../lib/fs-safe');
@@ -399,15 +400,50 @@ function verifyFileOrDirScripts(targetPath, root = process.cwd()) {
 // (Browser CDP/MCP, Mobile Viewport/iOS simctl/Android adb, Desktop CDP/Native)
 // ---------------------------------------------------------------------------
 
-function findExecutableOnPath(binaryName, env = process.env) {
+const BROWSER_PATH_BINARIES = Object.freeze([
+  'google-chrome',
+  'google-chrome-stable',
+  'chromium',
+  'chromium-browser',
+  'microsoft-edge',
+  'brave-browser',
+  'chrome',
+]);
+
+const TOOLING_PATH_BINARIES = Object.freeze([
+  'npx',
+  'xcrun',
+  'adb',
+  'osascript',
+  'screencapture',
+  'xdotool',
+  'playwright',
+  'lighthouse',
+  'svgo',
+  'odiff',
+  'vhs',
+  'asciinema',
+  'pdftoppm',
+  'soffice',
+  'libreoffice',
+  'crew',
+]);
+
+function buildPathSearchDirs(env = process.env) {
   const isWin = process.platform === 'win32';
   const home = env.HOME || env.USERPROFILE || os.homedir();
   const pathSep = isWin ? ';' : ':';
-  const rawDirs = (env.PATH || '').split(pathSep).filter(Boolean);
+  const rawDirs = String(env.PATH || '').split(pathSep).filter(Boolean);
+  const pf = env.PROGRAMFILES || 'C:\\Program Files';
+  const pf86 = env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)';
   const extraDirs = isWin
     ? [
+        path.join(home, 'scoop', 'shims'),
         path.join(home, 'AppData', 'Roaming', 'npm'),
+        path.join(home, '.local', 'bin'),
         path.join(home, 'AppData', 'Local', 'Android', 'Sdk', 'platform-tools'),
+        path.join(pf, 'LibreOffice', 'program'),
+        path.join(pf86, 'LibreOffice', 'program'),
       ]
     : [
         path.join(home, '.local', 'bin'),
@@ -417,24 +453,73 @@ function findExecutableOnPath(binaryName, env = process.env) {
         '/usr/local/bin',
         '/usr/bin',
         '/usr/sbin',
+        ...(process.platform === 'darwin' ? ['/Applications/LibreOffice.app/Contents/MacOS'] : []),
       ];
-  const searchDirs = [...new Set([...rawDirs, ...extraDirs])];
+  return [...new Set([...rawDirs, ...extraDirs])];
+}
+
+// Single-pass directory scan keeps multi-binary discovery <10ms on clean PATHs
+// even when PATH contains non-existent or slow automounted directories.
+function findExecutablesOnPath(binaryNames, env = process.env) {
+  const names = Array.isArray(binaryNames) ? binaryNames.filter(Boolean) : [];
+  const found = {};
+  if (names.length === 0) return found;
+
+  const isWin = process.platform === 'win32';
+  const searchDirs = buildPathSearchDirs(env);
   const exts = isWin ? resolveWinPathExts(env) : [''];
+  const remaining = new Set(names);
 
   for (const dir of searchDirs) {
-    for (const ext of exts) {
-      const candidate = path.join(dir, isWin ? `${binaryName}${ext}` : binaryName);
-      try {
-        const st = fs.statSync(candidate);
-        if (!st.isFile()) continue;
-        if (!isWin) {
-          fs.accessSync(candidate, fs.constants.X_OK);
+    if (remaining.size === 0) break;
+    let dirMap = null;
+    let dirSet = null;
+    try {
+      const entries = fs.readdirSync(dir);
+      if (isWin) {
+        dirMap = new Map();
+        for (const entry of entries) {
+          const lower = entry.toLowerCase();
+          if (!dirMap.has(lower)) dirMap.set(lower, entry);
         }
-        return candidate;
-      } catch {}
+      } else {
+        dirSet = new Set(entries);
+      }
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) continue;
+    }
+
+    for (const binaryName of [...remaining]) {
+      for (const ext of exts) {
+        const targetName = isWin ? `${binaryName}${ext}` : binaryName;
+        let resolvedName = targetName;
+        if (isWin && dirMap) {
+          const actual = dirMap.get(targetName.toLowerCase());
+          if (!actual) continue;
+          resolvedName = actual;
+        } else if (!isWin && dirSet && !dirSet.has(targetName)) {
+          continue;
+        }
+        const candidate = path.join(dir, resolvedName);
+        try {
+          const st = fs.statSync(candidate);
+          if (!st.isFile()) continue;
+          if (!isWin) {
+            fs.accessSync(candidate, fs.constants.X_OK);
+          }
+          found[binaryName] = candidate;
+          remaining.delete(binaryName);
+          break;
+        } catch {}
+      }
     }
   }
-  return null;
+  return found;
+}
+
+function findExecutableOnPath(binaryName, env = process.env) {
+  if (!binaryName) return null;
+  return findExecutablesOnPath([binaryName], env)[binaryName] || null;
 }
 
 function findBrowserBinary(env = process.env) {
@@ -468,21 +553,34 @@ function findBrowserBinary(env = process.env) {
       if (fs.existsSync(c)) return c;
     }
   }
-  for (const binName of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser', 'chrome']) {
-    const found = findExecutableOnPath(binName, env);
-    if (found) return found;
+  const bins = findExecutablesOnPath(BROWSER_PATH_BINARIES, env);
+  for (const binName of BROWSER_PATH_BINARIES) {
+    if (bins[binName]) return bins[binName];
   }
   return null;
+}
+
+function detectSyncedDataset(datasetId = 'wcag-apca-aria', env = process.env) {
+  try {
+    const safeId = String(datasetId || 'wcag-apca-aria').trim() || 'wcag-apca-aria';
+    const currentPath = path.join(getCrewConfigDir(env), 'datasets', safeId, 'current.json');
+    assertNoAncestorSymlinks(currentPath, `${safeId} dataset`);
+    const st = assertNotSymlinkIfExists(currentPath, `${safeId} dataset pointer`);
+    return Boolean(st && st.isFile() && st.size > 0);
+  } catch {
+    return false;
+  }
 }
 
 function detectGlassTooling(env = process.env) {
   const home = env.HOME || env.USERPROFILE || os.homedir();
   const chromeBin = findBrowserBinary(env);
-  const npxBin = findExecutableOnPath('npx', env);
+  const bins = findExecutablesOnPath(TOOLING_PATH_BINARIES, env);
+  const npxBin = bins.npx || null;
   const agyDevtoolsPlugin = fs.existsSync(path.join(home, '.gemini', 'config', 'plugins', 'chrome-devtools-plugin'));
 
   // Mobile tooling (fast filesystem check first so hooks stay < 10ms)
-  const xcrunBin = process.platform === 'darwin' ? findExecutableOnPath('xcrun', env) : null;
+  const xcrunBin = process.platform === 'darwin' ? (bins.xcrun || null) : null;
   let iosSimctlReady = false;
   if (process.platform === 'darwin') {
     if (fs.existsSync('/Applications/Xcode.app/Contents/Developer/usr/bin/simctl') || fs.existsSync('/Library/Developer/CommandLineTools/usr/bin/simctl')) {
@@ -494,12 +592,12 @@ function detectGlassTooling(env = process.env) {
       } catch {}
     }
   }
-  const adbBin = findExecutableOnPath('adb', env);
+  const adbBin = bins.adb || null;
 
   // Desktop tooling
-  const osascriptBin = process.platform === 'darwin' ? findExecutableOnPath('osascript', env) : null;
-  const screencaptureBin = process.platform === 'darwin' ? findExecutableOnPath('screencapture', env) : null;
-  const xdotoolBin = process.platform === 'linux' ? findExecutableOnPath('xdotool', env) : null;
+  const osascriptBin = process.platform === 'darwin' ? (bins.osascript || null) : null;
+  const screencaptureBin = process.platform === 'darwin' ? (bins.screencapture || null) : null;
+  const xdotoolBin = process.platform === 'linux' ? (bins.xdotool || null) : null;
   const maestroCli = fs.existsSync('/Applications/Maestro.app/Contents/Resources/maestro-cli.js')
     ? '/Applications/Maestro.app/Contents/Resources/maestro-cli.js'
     : null;
@@ -514,6 +612,8 @@ function detectGlassTooling(env = process.env) {
       headlessCdp: Boolean(chromeBin),
       chromeDevtoolsMcp: Boolean(npxBin || agyDevtoolsPlugin),
       maestroBrowser: Boolean(maestroCli),
+      playwright: Boolean(bins.playwright),
+      lighthouse: Boolean(bins.lighthouse),
     },
     mobile: {
       mobileWebCdp: Boolean(chromeBin),
@@ -526,6 +626,20 @@ function detectGlassTooling(env = process.env) {
       macosAccessibility: Boolean(osascriptBin && screencaptureBin),
       linuxX11: Boolean(xdotoolBin),
       windowsUia: process.platform === 'win32',
+    },
+    tools: {
+      playwright: Boolean(bins.playwright),
+      lighthouse: Boolean(bins.lighthouse),
+      svgo: Boolean(bins.svgo),
+      odiff: Boolean(bins.odiff),
+      vhs: Boolean(bins.vhs),
+      asciinema: Boolean(bins.asciinema),
+      pdftoppm: Boolean(bins.pdftoppm),
+      soffice: Boolean(bins.soffice || bins.libreoffice),
+      crew: Boolean(bins.crew),
+    },
+    datasets: {
+      wcagApcaAria: detectSyncedDataset('wcag-apca-aria', env),
     },
   };
 }
@@ -558,7 +672,18 @@ function readEnvironmentManifest(env = process.env) {
 }
 
 function formatToolingSummaryLine(env = process.env) {
-  const t = readEnvironmentManifest(env);
+  let t = readEnvironmentManifest(env);
+  if (!t || typeof t !== 'object' || !t.tools || !t.datasets) {
+    const live = detectGlassTooling(env);
+    t = {
+      ...(t && typeof t === 'object' ? t : {}),
+      browser: (t && t.browser) || live.browser,
+      mobile: (t && t.mobile) || live.mobile,
+      desktop: (t && t.desktop) || live.desktop,
+      tools: (t && t.tools) || live.tools,
+      datasets: (t && t.datasets) || live.datasets,
+    };
+  }
   const browserParts = ['vm.Script'];
   if (t.browser && t.browser.headlessCdp) browserParts.push('Headless-CDP');
   if (t.browser && t.browser.chromeDevtoolsMcp) browserParts.push('chrome-devtools-mcp');
@@ -570,7 +695,17 @@ function formatToolingSummaryLine(env = process.env) {
   if (t.desktop && t.desktop.macosAccessibility) desktopParts.push('macOS-AX/screencapture');
   if (t.desktop && t.desktop.linuxX11) desktopParts.push('Linux-X11');
   if (t.desktop && t.desktop.windowsUia) desktopParts.push('Win-UIA');
-  return `Live-Glass Tooling [browser: ${browserParts.join('+')} | mobile: ${mobileParts.join('+') || 'viewport-only'} | desktop: ${desktopParts.join('+')}]`;
+  const toolParts = [];
+  if (t.tools) {
+    for (const name of ['playwright', 'lighthouse', 'svgo', 'odiff', 'vhs', 'asciinema', 'pdftoppm', 'soffice', 'crew']) {
+      if (t.tools[name]) toolParts.push(name);
+    }
+  }
+  const extraParts = [];
+  if (toolParts.length > 0) extraParts.push(`tools: ${toolParts.join('+')}`);
+  if (t.datasets && t.datasets.wcagApcaAria) extraParts.push('datasets: wcag-apca-aria');
+  const suffix = extraParts.length > 0 ? ` | ${extraParts.join(' | ')}` : '';
+  return `Live-Glass Tooling [browser: ${browserParts.join('+')} | mobile: ${mobileParts.join('+') || 'viewport-only'} | desktop: ${desktopParts.join('+')}${suffix}]`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1725,7 +1860,9 @@ module.exports = {
   checkWorktreeUrlPortIsolation,
   probeDesktopCdpPort,
   findExecutableOnPath,
+  findExecutablesOnPath,
   findBrowserBinary,
+  detectSyncedDataset,
   detectGlassTooling,
   writeEnvironmentManifest,
   readEnvironmentManifest,
