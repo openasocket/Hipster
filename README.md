@@ -29,7 +29,7 @@
   <img src="https://img.shields.io/badge/live--glass-vm.Script%20%2B%20Desktop%2FMobile%20CDP%20Verified-C84B31?style=flat-square&labelColor=F4EFE6&color=C84B31" alt="vm.Script + Desktop/Mobile CDP Verified">
   <img src="https://img.shields.io/badge/DX-1--Command%20Zero--Config%20Ergonomics-B45309?style=flat-square&labelColor=F4EFE6&color=B45309" alt="1-Command Zero-Config Ergonomics">
   <a href="https://www.itsavibe.ai"><img src="https://img.shields.io/badge/provenance-VIBES%20Audit%20%26%20Local%20Telemetry-1D4ED8?style=flat-square&labelColor=F4EFE6&color=1D4ED8" alt="VIBES Audit & Local Telemetry"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/version-v0.2.16%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.16 AGPL-3.0-only"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/version-v0.2.16%20%C2%B7%20AGPL--3.0-1F7A53?style=flat-square&labelColor=F4EFE6&color=1F7A53" alt="v0.2.16 AGPL-3.0"></a>
 </p>
 
 <p align="center">
@@ -555,7 +555,7 @@ uv run --with pillow python3 scripts/build-assets.py --persona samuel|samantha [
 
 ## License & Crew Universe
 
-[MIT](./LICENSE) · [The Crew Universe](https://thecrewis.here)
+AGPL-3.0-only — see [LICENSE](./LICENSE). Commercial dual-licensing for proprietary or closed-source use is available via [thecrewis.here](https://thecrewis.here).
 
 ---
 

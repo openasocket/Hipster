@@ -67,11 +67,11 @@ test('hook file split and 8-harness adapter manifests', () => {
   );
   const readme = readText('README.md');
   assert.ok(
-    readme.includes(`version-v${pkg.version}%20%C2%B7%20MIT`),
+    readme.includes(`version-v${pkg.version}%20%C2%B7%20AGPL--3.0`),
     `README.md version badge URL must match v${pkg.version}`
   );
   assert.ok(
-    readme.includes(`alt="v${pkg.version} MIT"`),
+    readme.includes(`alt="v${pkg.version} AGPL-3.0"`),
     `README.md version badge alt text must match v${pkg.version}`
   );
   assert.ok(
