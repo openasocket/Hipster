@@ -41,6 +41,17 @@ const {
   scrubValue,
 } = require('./datasets');
 const { scrubChildEnv } = require('../scripts/install-tools');
+const {
+  DEFAULT_LIGHTHOUSE_CHROME_FLAGS,
+  runAxeAccessibilityAudit,
+  runLighthouseAudit,
+  runLayoutAndTapTargetAudit,
+  runPixelDiffAudit,
+  runKeyboardFocusAndMotionAudit,
+  aggregateCellAnalyzers,
+  createDefaultCellAnalyzers,
+  createDefaultRunAnalyzers,
+} = require('./glass-analyzers');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_ARTIFACT_DIR = '.local/live-glass';
@@ -511,6 +522,8 @@ async function runPlaywrightMatrix({
   pw,
   cells,
   runDir,
+  runRelDir = '',
+  artifactRoot = '',
   stopDir,
   env = process.env,
   launchArgs,
@@ -599,9 +612,12 @@ async function runPlaywrightMatrix({
               page,
               cell,
               html,
+              liveAudit: rawAudit,
               screenshotPath: shotAbs,
               domPath: domAbs,
               runDir,
+              runRelDir,
+              artifactRoot,
               stopDir,
               env,
             });
@@ -875,6 +891,8 @@ async function runCdpMatrix({
   chromeBin,
   cells,
   runDir,
+  runRelDir = '',
+  artifactRoot = '',
   stopDir,
   env = process.env,
   timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -993,9 +1011,12 @@ async function runCdpMatrix({
               cdp,
               cell,
               html,
+              liveAudit: rawAudit,
               screenshotPath: shotAbs,
               domPath: domAbs,
               runDir,
+              runRelDir,
+              artifactRoot,
               stopDir,
               env,
             });
@@ -1046,20 +1067,27 @@ async function runCdpMatrix({
   return cellResults;
 }
 
-function runStaticMatrix({
+async function runStaticMatrix({
   cells,
   htmlContent,
   isUrl,
   scriptRes,
   runDir,
+  runRelDir = '',
+  artifactRoot = '',
   stopDir,
   browserStatus,
+  activeDriver = 'static-fallback',
+  env = process.env,
+  cellAnalyzers = [],
 } = {}) {
   const cellResults = [];
   for (const cell of cells) {
     const cellErrors = [];
     const cellWarnings = [];
     let domStatus = 'skipped';
+    let domAbs = null;
+    const analyzerResults = {};
 
     if (!scriptRes.valid) {
       for (const err of scriptRes.errors) {
@@ -1069,9 +1097,39 @@ function runStaticMatrix({
     if (!isUrl) {
       const staticWarnings = auditStaticHtmlUxAndA11y(htmlContent, cell.viewport.id);
       for (const w of staticWarnings) cellWarnings.push(w);
-      const domAbs = path.join(runDir, 'dom', `${cell.id}.html`);
+      domAbs = path.join(runDir, 'dom', `${cell.id}.html`);
       writeArtifactFile(domAbs, htmlContent, `static dom snapshot (${cell.id})`, stopDir);
       domStatus = 'captured-static';
+    }
+
+    if (!isUrl && htmlContent) {
+      for (const analyzer of Array.isArray(cellAnalyzers) ? cellAnalyzers : []) {
+        if (typeof analyzer === 'function') {
+          try {
+            const out = await analyzer({
+              driver: activeDriver,
+              cell,
+              html: htmlContent,
+              screenshotPath: null,
+              domPath: domAbs,
+              runDir,
+              runRelDir,
+              artifactRoot,
+              stopDir,
+              env,
+            });
+            if (isPlainObject(out) && out.name) {
+              analyzerResults[out.name] = out;
+            }
+          } catch (err) {
+            cellErrors.push({
+              kind: 'analyzer-error',
+              line: 1,
+              message: scrubString((err && err.message) || String(err), 180),
+            });
+          }
+        }
+      }
     }
 
     cellResults.push({
@@ -1089,7 +1147,7 @@ function runStaticMatrix({
       strayOverlays: 0,
       errors: cellErrors,
       warnings: cellWarnings,
-      analyzers: {},
+      analyzers: analyzerResults,
     });
   }
   return cellResults;
@@ -1112,7 +1170,7 @@ function buildCompactCellEntry(cell) {
   };
 }
 
-function collectTopFindings(cellResults, maxFindings = 16) {
+function collectTopFindings(cellResults, analyzersSummary = {}, maxFindings = 16) {
   const seen = new Set();
   const findings = [];
   for (const cell of cellResults) {
@@ -1123,6 +1181,27 @@ function collectTopFindings(cellResults, maxFindings = 16) {
       if (seen.has(sig)) continue;
       seen.add(sig);
       findings.push({ severity: 'error', cell: cell.id, kind, line: Number(err.line) || 1, message: msg });
+      if (findings.length >= maxFindings) return findings;
+    }
+  }
+  for (const [azName, az] of Object.entries(isPlainObject(analyzersSummary) ? analyzersSummary : {})) {
+    if (!isPlainObject(az) || az.pass !== false) continue;
+    const nested = [
+      ...(Array.isArray(az.topViolations) ? az.topViolations.map((v) => ({ kind: v.id || azName, cell: v.cell || 'run', message: v.message })) : []),
+      ...(Array.isArray(az.topIssues) ? az.topIssues.map((i) => ({ kind: i.kind || azName, cell: i.cell || 'run', message: i.message })) : []),
+      ...(Array.isArray(az.undersizedTapTargets) ? az.undersizedTapTargets.map((t) => ({ kind: 'tap-target-size', cell: t.cell || 'run', message: `${t.element || 'target'} ${t.width}x${t.height}px < 44x44px` })) : []),
+      ...(Array.isArray(az.diffs) ? az.diffs.filter((d) => d.status === 'diff-detected' || d.status === 'layout-mismatch').map((d) => ({ kind: d.status, cell: d.cell || 'run', message: `Visual diff ${d.diffPercent ?? '?'}%` })) : []),
+    ];
+    if (nested.length === 0) {
+      nested.push({ kind: azName, cell: 'run', message: az.error || `${azName} analyzer failed` });
+    }
+    for (const item of nested) {
+      const kind = String(item.kind || azName);
+      const msg = scrubString(item.message || '', 140);
+      const sig = `analyzer:${kind}:${msg}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      findings.push({ severity: 'error', cell: item.cell || 'run', kind, line: 1, message: msg });
       if (findings.length >= maxFindings) return findings;
     }
   }
@@ -1166,6 +1245,21 @@ function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
     if (len <= maxBytes) return { json: candidate, bytes: len, payload: clone };
   }
 
+  for (const key of Object.keys(clone.analyzers)) {
+    const val = clone.analyzers[key];
+    if (!isPlainObject(val)) continue;
+    const trimmed = { ...val };
+    for (const arrKey of ['topViolations', 'topIssues', 'diffs', 'issues', 'undersizedTapTargets', 'tabDrawerOverflows', 'staticOverflowRisks']) {
+      if (Array.isArray(trimmed[arrKey]) && trimmed[arrKey].length > 2) {
+        trimmed[arrKey] = trimmed[arrKey].slice(0, 2);
+      }
+    }
+    clone.analyzers[key] = trimmed;
+    const candidate = JSON.stringify(clone);
+    const len = Buffer.byteLength(candidate, 'utf8');
+    if (len <= maxBytes) return { json: candidate, bytes: len, payload: clone };
+  }
+
   while (clone.cells.length > 0) {
     clone.cells.pop();
     const candidate = JSON.stringify(clone);
@@ -1179,7 +1273,7 @@ function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
       clone.analyzers[key] = {
         status: val.status || 'ok',
         pass: val.pass !== false,
-        count: Number(val.count ?? val.violations ?? val.total ?? 0),
+        count: Number(val.count ?? val.violations ?? val.total ?? val.issueCount ?? (val.counts && val.counts.total) ?? 0),
       };
     }
     const candidate = JSON.stringify(clone);
@@ -1226,6 +1320,11 @@ async function runLiveGlassVerification(options = {}) {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     env = process.env,
     playwrightModule = null,
+    analyzers = true,
+    analyzerOptions = {},
+    skipLighthouse = false,
+    updateBaselines = true,
+    keyboardAuditScope = 'representative',
     cellAnalyzers = [],
     runAnalyzers = [],
   } = options || {};
@@ -1291,6 +1390,33 @@ async function runLiveGlassVerification(options = {}) {
   const pwInfo = tryLoadPlaywright({ playwrightModule });
   const chromeBin = findBrowserBinary(env);
 
+  const azConfig = isPlainObject(analyzers) ? analyzers : {};
+  const analyzersEnabled = analyzers !== false;
+  const effectiveCellAnalyzers = [
+    ...(analyzersEnabled
+      ? createDefaultCellAnalyzers({
+          accessibility: azConfig.accessibility !== false,
+          layoutOverflowTap: azConfig.layoutOverflowTap !== false,
+          keyboardFocusMotion: azConfig.keyboardFocusMotion !== false,
+          keyboardAuditScope,
+          analyzerOptions,
+        })
+      : []),
+    ...(Array.isArray(cellAnalyzers) ? cellAnalyzers : []),
+  ];
+  const effectiveRunAnalyzers = [
+    ...(analyzersEnabled
+      ? createDefaultRunAnalyzers({
+          lighthouse: azConfig.lighthouse !== false,
+          pixelDiff: azConfig.pixelDiff !== false,
+          skipLighthouse,
+          updateBaselines,
+          analyzerOptions,
+        })
+      : []),
+    ...(Array.isArray(runAnalyzers) ? runAnalyzers : []),
+  ];
+
   let activeDriver = 'static-fallback';
   let browserStatus = 'skipped-no-tool';
   let cellResults = [];
@@ -1298,26 +1424,36 @@ async function runLiveGlassVerification(options = {}) {
   if (skipBrowser) {
     activeDriver = 'skip-browser';
     browserStatus = 'skipped-browser';
-    cellResults = runStaticMatrix({
+    cellResults = await runStaticMatrix({
       cells: plan.cells,
       htmlContent,
       isUrl,
       scriptRes,
       runDir: runPaths.runDir,
+      runRelDir: runPaths.runRelDir,
+      artifactRoot: runPaths.artifactRoot,
       stopDir: runPaths.stopDir,
       browserStatus,
+      activeDriver,
+      env,
+      cellAnalyzers: effectiveCellAnalyzers,
     });
   } else if (!scriptRes.valid) {
     activeDriver = 'vm-script-gate';
     browserStatus = 'failed-inline-script';
-    cellResults = runStaticMatrix({
+    cellResults = await runStaticMatrix({
       cells: plan.cells,
       htmlContent,
       isUrl,
       scriptRes,
       runDir: runPaths.runDir,
+      runRelDir: runPaths.runRelDir,
+      artifactRoot: runPaths.artifactRoot,
       stopDir: runPaths.stopDir,
       browserStatus,
+      activeDriver,
+      env,
+      cellAnalyzers: effectiveCellAnalyzers,
     });
   } else if (normalizedDriver !== 'cdp' && pwInfo.available) {
     activeDriver = pwInfo.name || 'playwright';
@@ -1326,10 +1462,12 @@ async function runLiveGlassVerification(options = {}) {
       pw: pwInfo.mod,
       cells: plan.cells,
       runDir: runPaths.runDir,
+      runRelDir: runPaths.runRelDir,
+      artifactRoot: runPaths.artifactRoot,
       stopDir: runPaths.stopDir,
       env,
       timeoutMs,
-      cellAnalyzers,
+      cellAnalyzers: effectiveCellAnalyzers,
     });
   } else if (chromeBin) {
     activeDriver = 'headless-chrome-cdp';
@@ -1338,27 +1476,34 @@ async function runLiveGlassVerification(options = {}) {
       chromeBin,
       cells: plan.cells,
       runDir: runPaths.runDir,
+      runRelDir: runPaths.runRelDir,
+      artifactRoot: runPaths.artifactRoot,
       stopDir: runPaths.stopDir,
       env,
       timeoutMs,
-      cellAnalyzers,
+      cellAnalyzers: effectiveCellAnalyzers,
     });
   } else {
     activeDriver = 'static-fallback';
     browserStatus = 'skipped-no-tool';
-    cellResults = runStaticMatrix({
+    cellResults = await runStaticMatrix({
       cells: plan.cells,
       htmlContent,
       isUrl,
       scriptRes,
       runDir: runPaths.runDir,
+      runRelDir: runPaths.runRelDir,
+      artifactRoot: runPaths.artifactRoot,
       stopDir: runPaths.stopDir,
       browserStatus,
+      activeDriver,
+      env,
+      cellAnalyzers: effectiveCellAnalyzers,
     });
   }
 
-  const analyzersSummary = {};
-  for (const hook of Array.isArray(runAnalyzers) ? runAnalyzers : []) {
+  const analyzersSummary = aggregateCellAnalyzers(cellResults);
+  for (const hook of effectiveRunAnalyzers) {
     if (typeof hook === 'function') {
       const out = await hook({
         driver: activeDriver,
@@ -1468,7 +1613,7 @@ async function runLiveGlassVerification(options = {}) {
     counts: fullReport.counts,
     analyzers: fullReport.analyzers,
     cells: cellResults.map(buildCompactCellEntry),
-    topFindings: collectTopFindings(cellResults),
+    topFindings: collectTopFindings(cellResults, analyzersSummary),
     truncated: false,
   };
 
@@ -1503,6 +1648,10 @@ function parseCliArgs(argv = process.argv.slice(2)) {
     driver: 'auto',
     root: process.cwd(),
     skipBrowser: false,
+    analyzers: true,
+    skipLighthouse: false,
+    updateBaselines: true,
+    keyboardAuditScope: 'representative',
     json: false,
     help: false,
   };
@@ -1522,6 +1671,25 @@ function parseCliArgs(argv = process.argv.slice(2)) {
       opts.json = true;
     } else if (a === '--skip-browser') {
       opts.skipBrowser = true;
+    } else if (a === '--no-analyzers') {
+      opts.analyzers = false;
+    } else if (a === '--skip-lighthouse') {
+      opts.skipLighthouse = true;
+    } else if (a === '--no-create-baselines') {
+      opts.updateBaselines = false;
+    } else if (a === '--keyboard-scope') {
+      const val = String(readVal('--keyboard-scope', i)).trim().toLowerCase();
+      if (val !== 'representative' && val !== 'all') {
+        throw makeError('INVALID_ARGS', 'Invalid --keyboard-scope: expected representative or all');
+      }
+      opts.keyboardAuditScope = val;
+      i += 1;
+    } else if (a.startsWith('--keyboard-scope=')) {
+      const val = a.slice('--keyboard-scope='.length).trim().toLowerCase();
+      if (val !== 'representative' && val !== 'all') {
+        throw makeError('INVALID_ARGS', 'Invalid --keyboard-scope: expected representative or all');
+      }
+      opts.keyboardAuditScope = val;
     } else if (a === '--html' || a === '--file') {
       opts.html = readVal(a, i);
       i += 1;
@@ -1606,16 +1774,24 @@ function printUsage() {
     '  --driver <mode>            auto | playwright | cdp (default: auto)',
     '  --root <dir>               Workspace root for path containment',
     '  --skip-browser             Run inline script + static audits without launching Chrome',
+    '  --no-analyzers             Skip built-in Phase 2 analyzers',
+    '  --skip-lighthouse          Skip Lighthouse even when a URL target is verified',
+    '  --no-create-baselines      Do not auto-create missing baseline PNGs during pixel diff',
+    '  --keyboard-scope <mode>    representative | all (default: representative)',
     '  --json                     Emit bounded JSON proof summary (<= 8192 UTF-8 bytes)',
     '  -h, --help                 Show this help text',
   ].join('\n'));
 }
 
 function formatTextSummary(proof) {
+  const azSummary = Object.entries(isPlainObject(proof.analyzers) ? proof.analyzers : {})
+    .map(([k, v]) => `${k}=${v && v.pass === false ? 'fail' : (v && v.status) || 'ok'}`)
+    .join(', ');
   const lines = [
     `Live-Glass Run ${proof.runId}: ${proof.pass ? 'PASS' : 'FAIL'} (driver=${proof.driver}, status=${proof.browserStatus})`,
     `Target: ${proof.targetLabel} | Matrix: ${proof.matrix.passed}/${proof.matrix.total} passed, ${proof.matrix.captured} captured`,
     `Scripts: ${proof.scripts.checked} checked (${proof.scripts.valid ? 'valid' : `${proof.scripts.errorCount} error(s)`}) | Warnings: ${proof.counts.warnings}`,
+    ...(azSummary ? [`Analyzers: ${azSummary}`] : []),
     `Artifacts: ${proof.reportPath}`,
   ];
   for (const f of Array.isArray(proof.topFindings) ? proof.topFindings.slice(0, 6) : []) {
@@ -1689,6 +1865,7 @@ module.exports = {
   VALID_DRIVERS,
   MOBILE_USER_AGENT,
   REQUIRED_CHROME_KEYCHAIN_ARGS,
+  DEFAULT_LIGHTHOUSE_CHROME_FLAGS,
   assertChromeKeychainArgs,
   assertChromeFlagsString,
   buildPlaywrightLaunchArgs,
