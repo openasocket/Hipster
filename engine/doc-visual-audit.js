@@ -25,6 +25,7 @@ const {
   readRegularFileBounded,
   writeAtomicNoFollow,
 } = require('../lib/fs-safe');
+const { fitArrayFieldByBinarySearch } = require('../lib/safe-scan');
 const {
   readRegularBufferBoundedNoFollow,
 } = require('./glass-analyzers');
@@ -1523,22 +1524,22 @@ function fitResultWithinBudget(payload, maxBytes = MAX_STDOUT_BYTES - 1) {
       return { json: candidate, bytes: Buffer.byteLength(candidate, 'utf8'), payload: clone };
     }
 
-    while (clone.visual.pages.length > 0) {
-      clone.visual.pages.pop();
-      candidate = JSON.stringify(clone);
-      if (Buffer.byteLength(candidate, 'utf8') <= maxBytes) {
-        return { json: candidate, bytes: Buffer.byteLength(candidate, 'utf8'), payload: clone };
-      }
-    }
+    const fittedPages = fitArrayFieldByBinarySearch(
+      clone,
+      (obj) => obj.visual.pages,
+      (obj, arr) => { obj.visual.pages = arr; },
+      maxBytes
+    );
+    if (fittedPages) return fittedPages;
   }
 
-  while (Array.isArray(clone.findings) && clone.findings.length > 0) {
-    clone.findings.pop();
-    const candidate = JSON.stringify(clone);
-    if (Buffer.byteLength(candidate, 'utf8') <= maxBytes) {
-      return { json: candidate, bytes: Buffer.byteLength(candidate, 'utf8'), payload: clone };
-    }
-  }
+  const fittedFindings = fitArrayFieldByBinarySearch(
+    clone,
+    (obj) => obj.findings,
+    (obj, arr) => { obj.findings = arr; },
+    maxBytes
+  );
+  if (fittedFindings) return fittedFindings;
 
   const minimal = {
     schemaVersion: SCHEMA_VERSION,

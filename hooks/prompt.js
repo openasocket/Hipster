@@ -252,9 +252,9 @@ async function handleBrandSubcommand(cmd, cwd, env = process.env) {
     return `HIPSTER bound local brand kit "${prof.slug}" with STRICT adherence (adjust anytime with /hipster brand mode flexible|off). Confirm in one short line.\n\n${formatBrandSummary(prof.slug, 'strict', env)}`;
   }
   if (cmd.op === 'ingest') {
-    const nameMatch = cmd.value.match(/\s+--name\s+(\S+)/);
+    const nameMatch = cmd.value.match(/(?<!\s)\s+--name\s+(\S+)/);
     const explicitName = nameMatch ? nameMatch[1] : '';
-    const sourceArg = cmd.value.replace(/\s+--name\s+\S+/, '').trim().replace(/^["']|["']$/g, '');
+    const sourceArg = cmd.value.replace(/(?<!\s)\s+--name\s+\S+/, '').trim().replace(/^["']|["']$/g, '');
     try {
       const saved = await ingestBrandSource(sourceArg, { name: explicitName, root: cwd, env });
       writeProjectConfig(cwd, { brand: saved.slug, brandMode: 'strict' }, env);

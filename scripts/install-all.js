@@ -279,7 +279,7 @@ function buildSafeSpawnSpec(binPath, args = []) {
   if (UNSAFE_SPAWN_CHAR_RE.test(binPath)) {
     throw new Error(`Refused unsafe characters in executable path: ${binPath}`);
   }
-  if (/[.\s\\]$/.test(binPath) || /\.(?:cmd|bat)[.\s\\]+$/i.test(binPath)) {
+  if (/[.\s\\]$/.test(binPath)) {
     throw new Error(`Refused trailing dot, space, or backslash on executable path: ${binPath}`);
   }
   if (!Array.isArray(args)) {

@@ -19,7 +19,7 @@ Hipster/
 ├── SPEC.md                          # This Maestro build specification
 ├── CREW_PROTOCOL.md                 # Crew Universe wire protocol & state/memory specification
 ├── crew-persona.json                # Crew persona descriptor & capability metadata
-├── package.json                     # Zero-dependency Node package ("name": "hipster", "version": "0.3.0")
+├── package.json                     # Zero-dependency Node package ("name": "hipster", "version": "0.3.1")
 ├── plugin.json                      # Root plugin manifest
 ├── gemini-extension.json            # Gemini CLI manifest
 ├── .mcp.json                        # MCP server configuration (chrome-devtools)

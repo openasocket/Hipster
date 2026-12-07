@@ -19,7 +19,15 @@ const AGENTS_ALIASES = new Set(['agents', 'agent', 'custom', '4x', 'on', 'enable
 
 const RULE_START_MARKER = '<!-- crew-antigravity-1x:start -->';
 const RULE_END_MARKER = '<!-- crew-antigravity-1x:end -->';
-const FENCED_RULE_RE = /<!-- crew-antigravity-1x:start -->[\s\S]*?<!-- crew-antigravity-1x:end -->/;
+
+function findFencedRuleSpan(text) {
+  const s = String(text || '');
+  const start = s.indexOf(RULE_START_MARKER);
+  if (start === -1) return null;
+  const endIdx = s.indexOf(RULE_END_MARKER, start + RULE_START_MARKER.length);
+  if (endIdx === -1) return null;
+  return { start, end: endIdx + RULE_END_MARKER.length };
+}
 
 const ANTIGRAVITY_1X_RULE_BLOCK = [
   RULE_START_MARKER,
@@ -225,14 +233,16 @@ function syncAntigravityGlobalRule(home, mode = 'skills') {
 
   const existing = geminiMdStat ? readRegularFileBounded(geminiMdPath, MAX_RULE_BYTES, 'GEMINI.md', home) : '';
 
+  const existingSpan = findFencedRuleSpan(existing);
+
   if (resolvedMode === 'skills') {
     let next;
-    if (FENCED_RULE_RE.test(existing)) {
-      next = existing.replace(FENCED_RULE_RE, ANTIGRAVITY_1X_RULE_BLOCK);
+    if (existingSpan) {
+      next = `${existing.slice(0, existingSpan.start)}${ANTIGRAVITY_1X_RULE_BLOCK}${existing.slice(existingSpan.end)}`;
     } else if (!existing.trim()) {
       next = `${ANTIGRAVITY_1X_RULE_BLOCK}\n`;
     } else {
-      next = `${existing.replace(/\s+$/, '')}\n\n${ANTIGRAVITY_1X_RULE_BLOCK}\n`;
+      next = `${existing.trimEnd()}\n\n${ANTIGRAVITY_1X_RULE_BLOCK}\n`;
     }
     if (geminiMdStat && next === existing) {
       return { mode: 'skills', changed: false, path: geminiMdPath };
@@ -244,22 +254,21 @@ function syncAntigravityGlobalRule(home, mode = 'skills') {
     return { mode: 'skills', changed: true, path: geminiMdPath };
   }
 
-  if (!geminiMdStat || !FENCED_RULE_RE.test(existing)) {
+  if (!geminiMdStat || !existingSpan) {
     return { mode: 'agents', changed: false, path: geminiMdPath };
   }
 
-  const match = existing.match(FENCED_RULE_RE);
-  const before = existing.slice(0, match.index);
-  const after = existing.slice(match.index + match[0].length);
+  const before = existing.slice(0, existingSpan.start);
+  const after = existing.slice(existingSpan.end);
   let next;
   if (!before.trim() && !after.trim()) {
     next = '';
   } else if (!before.trim()) {
     next = after.replace(/^[ \t]*\r?\n+/, '');
   } else if (!after.trim()) {
-    next = `${before.replace(/\s+$/, '')}\n`;
+    next = `${before.trimEnd()}\n`;
   } else {
-    next = `${before.replace(/\s+$/, '')}\n\n${after.replace(/^[ \t]*\r?\n+/, '')}`;
+    next = `${before.trimEnd()}\n\n${after.replace(/^[ \t]*\r?\n+/, '')}`;
   }
   writeAtomicNoFollow(geminiMdPath, next, 'GEMINI.md', 0o600, home);
   return { mode: 'agents', changed: true, path: geminiMdPath };

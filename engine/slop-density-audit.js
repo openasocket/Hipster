@@ -16,6 +16,10 @@ const {
   writeAtomicNoFollow,
 } = require('../lib/fs-safe');
 const {
+  fitArrayFieldByBinarySearch,
+  fitLinesByBinarySearch,
+} = require('../lib/safe-scan');
+const {
   MAX_STDOUT_BYTES,
   getCollection,
   scrubString,
@@ -39,19 +43,19 @@ const DARK_CANVAS_RE = /(?:#09090b\b|rgb\(\s*9\s*,\s*9\s*,\s*11\s*\)|bg-zinc-950
 const TW_NEON_SHADOW_RE = /^shadow-(?:purple|violet|fuchsia|cyan|pink|indigo|emerald|neon)(?:-\d+)?(?:\/\d+)?$/i;
 const TW_NEON_STOP_RE = /^(?:from|via|to)-(?:purple|violet|fuchsia|cyan|pink|indigo|emerald|neon)-(?:400|500|600)(?:\/\d+)?$/i;
 const TW_NEON_BG_RE = /^bg-(?:purple|violet|fuchsia|cyan|pink|indigo|emerald|neon)-(?:400|500|600)(?:\/\d+)?$/i;
-const BOILERPLATE_SLOP_COPY_RE = /(?:\blorem\s+ipsum\b|\bdolor\s+sit\s+amet\b|\[\s*your\s+(?:company|brand|product|tagline|name)\b[^\]]*\]|\b(?:elevate|revolutionize|supercharge|transform)\s+your\s+(?:workflow|business|productivity)\b|\bunleash\s+the\s+power\s+of\s+ai\b|\binsert\s+tagline\s+here\b)/i;
+const BOILERPLATE_SLOP_COPY_RE = /(?:\blorem\s+ipsum\b|\bdolor\s+sit\s+amet\b|\[\s*your\s+(?:company|brand|product|tagline|name)\b[^\[\]\n]{0,128}\]|\b(?:elevate|revolutionize|supercharge|transform)\s+your\s+(?:workflow|business|productivity)\b|\bunleash\s+the\s+power\s+of\s+ai\b|\binsert\s+tagline\s+here\b)/i;
 
 const SPARKLE_SYMBOL_RE = /(?:✨|✦|✧|&#10024;|&#x2728;|&#10022;|&#x2726;|&#10023;|&#x2727;)/i;
 const SPARKLE_HYPE_RE = /\b(?:ai-powered|next-gen|introducing|powered by ai|supercharge|now with ai|magic)\b/i;
 const PILL_CLASS_RE = /\b(?:pill|badge|chip|eyebrow|tag|rounded-full)\b/i;
 
-const BANNED_FONT_DECL_RE = /(?:font-family|font|--font[a-z0-9_-]*)\s*:\s*[^;{}\n]*\b(calibri|aptos)\b/i;
-const BANNED_FONT_URL_RE = /(?:family=|[?&]font=)(?:[^"'&\s>]*\b(calibri|aptos)\b)/i;
+const BANNED_FONT_DECL_RE = /(?:font-family|font|--font[a-z0-9_-]*)\s*:\s*[^;{}\n:]{0,512}\b(calibri|aptos)\b/i;
+const BANNED_FONT_URL_RE = /(?:family=|[?&]font=)(?:[^"'&\s>]{0,256}\b(calibri|aptos)\b)/i;
 
 const PRIMARY_CTA_CLASS_RE = /^(?:btn-primary|button-primary|cta-primary|primary-btn|primary-cta|primary|is-primary|ant-btn-primary|MuiButton-containedPrimary)$/i;
 const EXPANDER_GLYPH_RE = /(?:▸|▾|&#9656;|&#x25b8;|&rtrif;|&#9662;|&#x25be;|&dtrif;)/i;
 const TRUNCATION_DECL_RE = /(?:text-overflow\s*:\s*ellipsis|(?:-webkit-)?line-clamp\s*:\s*\d+)/i;
-const BACKDROP_BLUR_DECL_RE = /(?:-webkit-)?backdrop-filter\s*:\s*[^;{}]*\bblur\s*\(/i;
+const BACKDROP_BLUR_DECL_RE = /(?:-webkit-)?backdrop-filter\s*:\s*[^;{}:]{0,256}\bblur\s*\(/i;
 
 function makeError(code, message, extras = {}) {
   const err = new Error(message);
@@ -192,11 +196,24 @@ function stripCssComments(cssText) {
 function parseCssRules(cssText, baseLine = 1) {
   const clean = stripCssComments(cssText);
   const rules = [];
+  const MAX_CSS_NEST_DEPTH = 32;
+  const MAX_CSS_RULES = 20000;
 
-  function walk(text, lineOffset) {
+  function walk(text, lineOffset, nestDepth = 0) {
+    if (nestDepth > MAX_CSS_NEST_DEPTH || rules.length >= MAX_CSS_RULES) return;
     let i = 0;
     const n = text.length;
-    while (i < n) {
+    let curPos = 0;
+    let curLine = lineOffset;
+    const advanceLines = (target) => {
+      for (let k = curPos; k < target && k < n; k += 1) {
+        if (text.charCodeAt(k) === 10) curLine += 1;
+      }
+      curPos = Math.max(curPos, target);
+      return curLine;
+    };
+
+    while (i < n && rules.length < MAX_CSS_RULES) {
       while (i < n && /[\s;]/.test(text[i])) i += 1;
       if (i >= n) break;
 
@@ -204,7 +221,7 @@ function parseCssRules(cssText, baseLine = 1) {
       if (braceOpen === -1) break;
 
       const header = text.slice(i, braceOpen).trim();
-      const headerLine = lineOffset + lineAt(text, i) - 1;
+      const headerLine = advanceLines(i);
 
       let depth = 1;
       let j = braceOpen + 1;
@@ -227,12 +244,12 @@ function parseCssRules(cssText, baseLine = 1) {
 
       const bodyEnd = depth === 0 ? j - 1 : n;
       const body = text.slice(braceOpen + 1, bodyEnd);
-      const bodyLine = lineOffset + lineAt(text, braceOpen + 1) - 1;
+      const bodyLine = advanceLines(braceOpen + 1);
 
       if (header.startsWith('@')) {
         const lowerHeader = header.toLowerCase();
         if (/^@(?:media|supports|layer|container|document)\b/.test(lowerHeader)) {
-          walk(body, bodyLine);
+          walk(body, bodyLine, nestDepth + 1);
         } else if (/^@font-face\b/.test(lowerHeader)) {
           rules.push({ selector: '@font-face', body: body.trim(), line: headerLine });
         }
@@ -244,7 +261,7 @@ function parseCssRules(cssText, baseLine = 1) {
     }
   }
 
-  walk(clean, baseLine);
+  walk(clean, baseLine, 0);
   return rules;
 }
 
@@ -328,11 +345,22 @@ function parseDomTree(html) {
     children: [],
   };
 
+  const MAX_DOM_DEPTH = 256;
+  const MAX_DOM_NODES = 100000;
   const stack = [root];
   const nodes = [];
   let pos = 0;
+  let lineCursor = 0;
+  let lineCount = 1;
+  const lineAtFast = (idx) => {
+    for (let k = lineCursor; k < idx && k < masked.length; k += 1) {
+      if (masked.charCodeAt(k) === 10) lineCount += 1;
+    }
+    lineCursor = Math.max(lineCursor, idx);
+    return lineCount;
+  };
 
-  while (pos < masked.length) {
+  while (pos < masked.length && nodes.length < MAX_DOM_NODES) {
     const lt = masked.indexOf('<', pos);
     if (lt === -1) break;
     const gt = findTagEnd(masked, lt + 1);
@@ -384,14 +412,14 @@ function parseDomTree(html) {
       openEndIndex: gt + 1,
       closeStartIndex: gt + 1,
       endIndex: gt + 1,
-      line: lineAt(masked, lt),
+      line: lineAtFast(lt),
       parent,
       children: [],
     };
     parent.children.push(node);
     nodes.push(node);
 
-    if (!selfClosing && !VOID_TAGS.has(tag)) {
+    if (!selfClosing && !VOID_TAGS.has(tag) && stack.length < MAX_DOM_DEPTH) {
       stack.push(node);
     }
   }
@@ -421,10 +449,7 @@ function decodeBasicEntities(text) {
 }
 
 function stripTagsToText(rawHtml) {
-  const withoutNonText = String(rawHtml || '')
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ');
+  const withoutNonText = maskNonMarkup(String(rawHtml || '')).replace(/<[^<>]+>/g, ' ');
   return decodeBasicEntities(withoutNonText).replace(/\s+/g, ' ').trim();
 }
 
@@ -469,16 +494,37 @@ function hasHiddenAncestor(node) {
 
 function walkDescendants(node, fn) {
   if (!node || !Array.isArray(node.children)) return;
-  for (const child of node.children) {
-    fn(child);
-    walkDescendants(child, fn);
+  const stack = [];
+  const seen = new WeakSet();
+  for (let i = node.children.length - 1; i >= 0; i -= 1) stack.push(node.children[i]);
+  let visited = 0;
+  while (stack.length > 0 && visited < 100000) {
+    const cur = stack.pop();
+    if (!cur || seen.has(cur)) continue;
+    seen.add(cur);
+    visited += 1;
+    fn(cur);
+    if (Array.isArray(cur.children)) {
+      for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
+    }
   }
 }
 
 function someDescendant(node, pred) {
   if (!node || !Array.isArray(node.children)) return false;
-  for (const child of node.children) {
-    if (pred(child) || someDescendant(child, pred)) return true;
+  const stack = [];
+  const seen = new WeakSet();
+  for (let i = node.children.length - 1; i >= 0; i -= 1) stack.push(node.children[i]);
+  let visited = 0;
+  while (stack.length > 0 && visited < 100000) {
+    const cur = stack.pop();
+    if (!cur || seen.has(cur)) continue;
+    seen.add(cur);
+    visited += 1;
+    if (pred(cur)) return true;
+    if (Array.isArray(cur.children)) {
+      for (let i = cur.children.length - 1; i >= 0; i -= 1) stack.push(cur.children[i]);
+    }
   }
   return false;
 }
@@ -788,12 +834,16 @@ function hasColocalizedNeonGlowInCssBody(cssBody) {
   if (neons.size === 0) return false;
 
   const decls = body.split(';');
+  let hasFilterBlur = false;
+  let hasColorBg = false;
   for (const decl of decls) {
     const colonIdx = decl.indexOf(':');
     if (colonIdx === -1) continue;
     const prop = decl.slice(0, colonIdx).trim().toLowerCase();
     const val = decl.slice(colonIdx + 1).trim();
     if (!val) continue;
+    if (prop === 'filter' && /\bblur\s*\(/i.test(val)) hasFilterBlur = true;
+    if ((prop === 'background' || prop === 'background-color') && /(?:#|rgb)/i.test(val)) hasColorBg = true;
     const isShadowOrGlowProp =
       prop === 'box-shadow' ||
       prop === 'text-shadow' ||
@@ -805,7 +855,7 @@ function hasColocalizedNeonGlowInCssBody(cssBody) {
   }
 
   // Also detect ambient neon blur orbs where a single rule/style combines filter: blur(...) with a neon background color
-  if (/filter\s*:\s*[^;]*\bblur\s*\(/i.test(body) && /(?:background|background-color)\s*:\s*[^;]*(?:#|rgb)/i.test(body)) {
+  if (hasFilterBlur && hasColorBg) {
     return true;
   }
   return false;
@@ -1315,14 +1365,13 @@ function fitAuditWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
     truncated: true,
   };
 
-  while (clone.findings.length > 0) {
-    clone.findings.pop();
-    const candidate = JSON.stringify(clone);
-    const len = Buffer.byteLength(candidate, 'utf8');
-    if (len <= maxBytes) {
-      return { json: candidate, bytes: len, payload: clone };
-    }
-  }
+  const fitted = fitArrayFieldByBinarySearch(
+    clone,
+    (obj) => obj.findings,
+    (obj, arr) => { obj.findings = arr; },
+    maxBytes
+  );
+  if (fitted) return fitted;
 
   const minimal = {
     schemaVersion: SCHEMA_VERSION,
@@ -1512,12 +1561,7 @@ function formatTextSummary(report) {
   for (const f of Array.isArray(report.findings) ? report.findings.slice(0, 8) : []) {
     lines.push(`- [${f.category}:${f.kind}] L${f.line} ${f.element}: ${f.message}`);
   }
-  let out = lines.join('\n');
-  while (Buffer.byteLength(out, 'utf8') + 1 > MAX_STDOUT_BYTES && lines.length > 2) {
-    lines.pop();
-    out = lines.join('\n');
-  }
-  return out;
+  return fitLinesByBinarySearch(lines, MAX_STDOUT_BYTES, 2);
 }
 
 function main(argv = process.argv.slice(2)) {

@@ -10,6 +10,8 @@
 const fs = require('fs');
 const path = require('path');
 const { checkTextContentAgainstBrand } = require('./brand');
+const { stripHtmlComments, extractTagBlocks, stripTagBlocks, countBalancedTags } = require('../lib/safe-scan');
+const { assertNotSymlinkIfExists, readRegularFileBounded } = require('../lib/fs-safe');
 const { readProjectConfig, formatTasteContext } = (() => {
   // Lazy helper lookup avoids circular require when hooks/glass.js loads hooks/diagram.js.
   return {
@@ -153,10 +155,102 @@ function parseAttributes(attrStr) {
 }
 
 function parseStyleProp(styleStr, propName) {
-  if (!styleStr) return '';
-  const re = new RegExp(`(?:^|;)\\s*${propName}\\s*:\\s*([^;]+)`, 'i');
-  const m = re.exec(String(styleStr));
-  return m ? m[1].trim() : '';
+  if (!styleStr || !propName) return '';
+  const target = String(propName).trim().toLowerCase();
+  for (const decl of String(styleStr).split(';')) {
+    const colon = decl.indexOf(':');
+    if (colon === -1) continue;
+    if (decl.slice(0, colon).trim().toLowerCase() === target) {
+      return decl.slice(colon + 1).trim();
+    }
+  }
+  return '';
+}
+
+function scanSvgTokens(svgInner) {
+  const s = String(svgInner || '');
+  const n = s.length;
+  const tokens = [];
+  const unclosedQuotes = new Set();
+  let pos = s.indexOf('<');
+  while (pos !== -1 && pos + 2 < n) {
+    if (s.startsWith('<!--', pos)) {
+      const end = s.indexOf('-->', pos + 4);
+      if (end === -1) break;
+      pos = s.indexOf('<', end + 3);
+      continue;
+    }
+    const isClose = s[pos + 1] === '/';
+    const nameStart = isClose ? pos + 2 : pos + 1;
+    if (nameStart >= n || !/[A-Za-z]/.test(s[nameStart])) {
+      pos = s.indexOf('<', pos + 1);
+      continue;
+    }
+    let nameEnd = nameStart + 1;
+    while (nameEnd < n && /[A-Za-z0-9:-]/.test(s[nameEnd])) nameEnd += 1;
+    if (nameEnd >= n || !/[ \t\r\n\f/>]/.test(s[nameEnd])) {
+      pos = s.indexOf('<', pos + 1);
+      continue;
+    }
+    let gt = nameEnd;
+    while (gt < n) {
+      const ch = s[gt];
+      if (ch === '>') break;
+      if ((ch === '"' || ch === "'") && !unclosedQuotes.has(ch)) {
+        const cq = s.indexOf(ch, gt + 1);
+        if (cq === -1) { unclosedQuotes.add(ch); gt += 1; }
+        else { gt = cq + 1; }
+        continue;
+      }
+      gt += 1;
+    }
+    if (gt >= n) break;
+    const selfClosing = gt > nameEnd && s[gt - 1] === '/';
+    const rawAttrs = s.slice(nameEnd, selfClosing ? gt - 1 : gt);
+    tokens.push({
+      index: pos,
+      openTagEnd: gt + 1,
+      isClose,
+      tag: s.slice(nameStart, nameEnd).toLowerCase(),
+      rawAttrs,
+      selfClosing,
+    });
+    pos = s.indexOf('<', gt + 1);
+  }
+  return tokens;
+}
+
+function scanStartTagAttrs(src, targetTag) {
+  const s = String(src || '');
+  const targetLower = String(targetTag || '').toLowerCase();
+  const tagLen = targetLower.length;
+  const n = s.length;
+  const out = [];
+  const unclosedQuotes = new Set();
+  let pos = s.indexOf('<');
+  while (pos !== -1 && pos + 1 + tagLen < n) {
+    if (s.slice(pos + 1, pos + 1 + tagLen).toLowerCase() === targetLower && /[ \t\r\n\f/>]/.test(s[pos + 1 + tagLen])) {
+      const nameEnd = pos + 1 + tagLen;
+      let gt = nameEnd;
+      while (gt < n) {
+        const ch = s[gt];
+        if (ch === '>') break;
+        if ((ch === '"' || ch === "'") && !unclosedQuotes.has(ch)) {
+          const cq = s.indexOf(ch, gt + 1);
+          if (cq === -1) { unclosedQuotes.add(ch); gt += 1; }
+          else { gt = cq + 1; }
+          continue;
+        }
+        gt += 1;
+      }
+      if (gt >= n) break;
+      out.push(s.slice(nameEnd, gt));
+      pos = s.indexOf('<', gt + 1);
+      continue;
+    }
+    pos = s.indexOf('<', pos + 1);
+  }
+  return out;
 }
 
 function getAttrOrStyle(attrs, name) {
@@ -590,20 +684,15 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
   }
 
   // Strip comments and <script>/<style> bodies before counting paired tags
-  const tagScanSrc = src
-    .replace(/<!--[\s\S]*?-->/g, (m) => '\n'.repeat((m.match(/\n/g) || []).length))
-    .replace(/(<script\b[^>]*>)[\s\S]*?(<\/script\s*>)/gi, (_, a, b) => a + b)
-    .replace(/(<style\b[^>]*>)[\s\S]*?(<\/style\s*>)/gi, (_, a, b) => a + b);
+  const tagScanSrc = stripTagBlocks(
+    stripHtmlComments(src, true),
+    ['script', 'style'],
+    { keepTags: true }
+  );
+  const tagCounts = countBalancedTags(tagScanSrc, PAIRED_CONTAINER_TAGS);
 
   for (const tag of PAIRED_CONTAINER_TAGS) {
-    const openRe = new RegExp(`<${tag}(?:\\s+(?:"[^"]*"|'[^']*'|[^'">])*?)?>`, 'gi');
-    const closeRe = new RegExp(`</${tag}\\s*>`, 'gi');
-    let opens = 0;
-    let om;
-    while ((om = openRe.exec(tagScanSrc)) !== null) {
-      if (!/\/\s*>$/.test(om[0])) opens++;
-    }
-    const closes = (tagScanSrc.match(closeRe) || []).length;
+    const { opens, closes } = tagCounts[tag] || { opens: 0, closes: 0 };
     if (opens !== closes) {
       addError('unbalanced-tag', 1, `Unbalanced <${tag}> tags (${opens} open vs ${closes} close).`);
     }
@@ -631,19 +720,17 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
     }
   }
 
-  const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi;
-  let sm;
-  while ((sm = styleRe.exec(src)) !== null) {
-    const css = sm[1];
-    const cssLineBase = lineOf(src, sm.index);
-    const importRe = /@import\b[^;\n]*((?:https?:)?\/\/[^\s;)'"]+)/gi;
+  for (const sm of extractTagBlocks(src, 'style')) {
+    const css = sm.body;
+    const cssLineBase = lineOf(src, sm.startIndex);
+    const importRe = /@import\b[^;\n@]*((?:https?:)?\/\/[^\s;)'"]+)/gi;
     let im;
     while ((im = importRe.exec(css)) !== null) {
       if (!isAllowedFontUrl(im[1])) {
         addError('remote-asset', cssLineBase + lineOf(css, im.index) - 1, `Remote CSS @import "${im[1]}" is forbidden.`);
       }
     }
-    const cssUrlRe = /url\(\s*['"]?((?:https?:)?\/\/[^'")\s]+)['"]?\s*\)/gi;
+    const cssUrlRe = /url\([ \t]*['"]?((?:https?:)?\/\/[^'")\s]+)['"]?[ \t]*\)/gi;
     let um;
     while ((um = cssUrlRe.exec(css)) !== null) {
       if (!isAllowedFontUrl(um[1])) {
@@ -658,7 +745,7 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
     addWarn('shadow-slop', lineOf(tagScanSrc, tagScanSrc.search(/<feDropShadow\b/i)), '<feDropShadow> detected; prefer clean 1px hairline borders.');
   }
 
-  if (/<script\b[\s\S]*?<\/script>/i.test(src)) {
+  if (/<script\b/i.test(src) && /<\/script\s*>/i.test(src)) {
     const compileFn = (opts && typeof opts.verifyHtmlInlineScripts === 'function')
       ? opts.verifyHtmlInlineScripts
       : require('./glass').verifyHtmlInlineScripts;
@@ -671,26 +758,26 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
   }
 
   // 3 & 4 & 5 & 6 & 7: Parse top-level <svg> diagrams
-  const svgBlockRe = /<svg\b([^>]*)>([\s\S]*?)<\/svg\s*>/gi;
-  let svgMatch;
   let svgCount = 0;
   let totalNodes = 0;
   let totalConnectors = 0;
 
-  while ((svgMatch = svgBlockRe.exec(src)) !== null) {
+  for (const svgMatch of extractTagBlocks(src, 'svg')) {
     svgCount++;
-    const svgAttrs = parseAttributes(svgMatch[1]);
-    const svgLine = lineOf(src, svgMatch.index);
-    const svgInner = svgMatch[2];
-    const svgInnerLineOffset = svgLine + (svgMatch[0].slice(0, svgMatch[0].indexOf('>') + 1).match(/\n/g) || []).length - 1;
+    const svgAttrs = parseAttributes(svgMatch.attrs);
+    const svgLine = lineOf(src, svgMatch.startIndex);
+    const svgInner = svgMatch.body;
+    const svgInnerLineOffset = svgLine + (src.slice(svgMatch.startIndex, svgMatch.openTagEnd).match(/\n/g) || []).length - 1;
 
     // Accessible SVG contract
-    const vbMatch = String(svgAttrs.viewbox || '').trim().match(/^([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)\s+([-+]?\d*\.?\d+)$/);
+    const vbParts = String(svgAttrs.viewbox || '').trim().split(/\s+/);
+    const vbNumRe = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+    const vbValid = vbParts.length === 4 && vbParts.every((p) => vbNumRe.test(p));
     let vb = null;
-    if (!vbMatch) {
+    if (!vbValid) {
       addError('missing-viewbox', svgLine, `SVG #${svgCount} is missing a valid numeric viewBox="x y w h".`);
     } else {
-      const [vx, vy, vw, vh] = vbMatch.slice(1).map(Number);
+      const [vx, vy, vw, vh] = vbParts.map(Number);
       if (!(vw > 0 && vh > 0)) {
         addError('missing-viewbox', svgLine, `SVG #${svgCount} viewBox width/height must be > 0.`);
       } else {
@@ -702,20 +789,19 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
       addError('missing-role-img', svgLine, `SVG #${svgCount} must set role="img" for screen-reader semantics.`);
     }
 
-    const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(svgInner);
-    if (!titleMatch || !titleMatch[1].replace(/<[^>]+>/g, '').trim()) {
+    const titleBlocks = extractTagBlocks(svgInner, 'title');
+    if (titleBlocks.length === 0 || !titleBlocks[0].body.replace(/<[^<>]+>/g, '').trim()) {
       addError('missing-svg-title', svgLine, `SVG #${svgCount} must include a non-empty <title>.`);
     }
 
-    const descMatch = /<desc\b[^>]*>([\s\S]*?)<\/desc\s*>/i.exec(svgInner);
-    const hasDesc = Boolean(descMatch && descMatch[1].replace(/<[^>]+>/g, '').trim());
+    const descBlocks = extractTagBlocks(svgInner, 'desc');
+    const hasDesc = Boolean(descBlocks.length > 0 && descBlocks[0].body.replace(/<[^<>]+>/g, '').trim());
     const hasAriaLabel = Boolean((svgAttrs['aria-label'] || '').trim() || (svgAttrs['aria-labelledby'] || '').trim());
     if (!hasDesc && !hasAriaLabel) {
       addError('missing-svg-desc', svgLine, `SVG #${svgCount} must include a non-empty <desc> (or aria-label / aria-labelledby).`);
     }
 
     // Walk SVG tokens in document order for geometry checks
-    const tokenRe = /<!--[\s\S]*?-->|<(\/?)([A-Za-z][A-Za-z0-9:-]*)\b((?:"[^"]*"|'[^']*'|[^'">])*?)(\/?)>/g;
     const frameStack = [{ tag: 'svg', tx: 0, ty: 0, unpainted: false }];
     const rects = [];
     const connectors = [];
@@ -723,13 +809,11 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
     const pointsToCheck = [];
     let order = 0;
 
-    let tm;
-    while ((tm = tokenRe.exec(svgInner)) !== null) {
-      if (tm[0].startsWith('<!--')) continue;
-      const isClose = tm[1] === '/';
-      const tag = tm[2].toLowerCase();
-      const rawAttrs = tm[3] || '';
-      const selfClosing = tm[4] === '/';
+    for (const tm of scanSvgTokens(svgInner)) {
+      const isClose = tm.isClose;
+      const tag = tm.tag;
+      const rawAttrs = tm.rawAttrs;
+      const selfClosing = tm.selfClosing;
       const relLine = svgInnerLineOffset + lineOf(svgInner, tm.index) - 1;
 
       if (isClose) {
@@ -820,8 +904,8 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
           });
         }
       } else if (tag === 'text' && !selfClosing) {
-        const closeTextIdx = svgInner.indexOf('</text>', tokenRe.lastIndex);
-        const bodyRaw = closeTextIdx >= 0 ? svgInner.slice(tokenRe.lastIndex, closeTextIdx) : '';
+        const closeTextIdx = svgInner.indexOf('</text>', tm.openTagEnd);
+        const bodyRaw = closeTextIdx >= 0 ? svgInner.slice(tm.openTagEnd, closeTextIdx) : '';
         const x = numAttr(attrs, 'x', null);
         const y = numAttr(attrs, 'y', null);
         const fontSize = numAttr({ 'font-size': getAttrOrStyle(attrs, 'font-size') }, 'font-size', 12) || 12;
@@ -833,7 +917,7 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
         }
         // Split multiline <tspan> segments that declare their own x/y/dy offsets.
         const lines = [];
-        const tspanSplit = bodyRaw.split(/<tspan\b([^>]*)>/gi);
+        const tspanSplit = bodyRaw.split(/<tspan\b([^<>]*)>/gi);
         if (tspanSplit.length === 1) {
           lines.push({
             x,
@@ -841,10 +925,10 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
             fontSize,
             fontFamily,
             anchor,
-            text: decodeXmlEntities(bodyRaw.replace(/<[^>]+>/g, '')).trim(),
+            text: decodeXmlEntities(bodyRaw.replace(/<[^<>]+>/g, '')).trim(),
           });
         } else {
-          let curLineText = decodeXmlEntities(tspanSplit[0].replace(/<[^>]+>/g, ''));
+          let curLineText = decodeXmlEntities(tspanSplit[0].replace(/<[^<>]+>/g, ''));
           let curX = x;
           let curY = y;
           let curSize = fontSize;
@@ -852,7 +936,7 @@ function verifyDiagramContent(source, filePath = 'diagram.html', opts = {}) {
           let curAnchor = anchor;
           for (let k = 1; k < tspanSplit.length; k += 2) {
             const spAttrs = parseAttributes(tspanSplit[k] || '');
-            const spContent = decodeXmlEntities((tspanSplit[k + 1] || '').replace(/<\/tspan\s*>/gi, '').replace(/<[^>]+>/g, ''));
+            const spContent = decodeXmlEntities((tspanSplit[k + 1] || '').replace(/<\/tspan\s*>/gi, '').replace(/<[^<>]+>/g, ''));
             const hasLineJump = spAttrs.x !== undefined || spAttrs.y !== undefined || spAttrs.dy !== undefined;
             if (hasLineJump) {
               if (curLineText.trim()) {
@@ -1080,7 +1164,21 @@ function verifyDiagramFile(targetPath, cwd = process.cwd(), opts = {}) {
     };
   }
   const resolved = path.resolve(cwd, rawTarget);
-  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+  let st;
+  try {
+    st = assertNotSymlinkIfExists(resolved, 'diagram file');
+  } catch (err) {
+    return {
+      valid: false,
+      file: path.basename(resolved),
+      surface: 'diagram-verify',
+      svgCount: 0,
+      errors: [{ code: 'symlink-rejected', line: 1, message: err && err.message ? err.message : 'Symlink rejected' }],
+      warnings: [],
+      stats: { nodes: 0, connectors: 0 },
+    };
+  }
+  if (!st || !st.isFile()) {
     return {
       valid: false,
       file: rawTarget,
@@ -1091,7 +1189,6 @@ function verifyDiagramFile(targetPath, cwd = process.cwd(), opts = {}) {
       stats: { nodes: 0, connectors: 0 },
     };
   }
-  const st = fs.statSync(resolved);
   if (st.size > MAX_DIAGRAM_FILE_BYTES) {
     return {
       valid: false,
@@ -1103,7 +1200,7 @@ function verifyDiagramFile(targetPath, cwd = process.cwd(), opts = {}) {
       stats: { nodes: 0, connectors: 0 },
     };
   }
-  const content = fs.readFileSync(resolved, 'utf8');
+  const content = readRegularFileBounded(resolved, MAX_DIAGRAM_FILE_BYTES, 'diagram file');
   return verifyDiagramContent(content, resolved, opts);
 }
 
@@ -1112,7 +1209,7 @@ function verifyDiagramFile(targetPath, cwd = process.cwd(), opts = {}) {
 // ---------------------------------------------------------------------------
 
 function stripHtmlTags(s) {
-  return decodeXmlEntities(String(s || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' '))
+  return decodeXmlEntities(String(s || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^<>]+>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -1195,33 +1292,52 @@ function extractMermaid(source) {
     }
 
     // Flowchart edge forms: A --> B, A -->|lbl| B, A -- lbl --> B, A -.-> B, A ==> B
-    const edgeMatch = /^(.+?)\s+(-->|-.->|==>|---|-\.-)\s*(?:\|([^|]+)\|\s*)?(.+)$/.exec(line);
-    if (edgeMatch) {
-      const left = parseEndpoint(edgeMatch[1]);
-      const right = parseEndpoint(edgeMatch[4]);
-      upsertNode(left.id, left.label);
-      upsertNode(right.id, right.label);
-      edges.push({
-        from: left.id,
-        to: right.id,
-        label: (edgeMatch[3] || '').trim(),
-        style: edgeMatch[2].includes('.') ? 'dashed' : 'solid',
-      });
-      continue;
-    }
-    const textEdgeMatch = /^(.+?)\s+--\s+([^>-][^>]*?)\s+(-->|-.->)\s+(.+)$/.exec(line);
-    if (textEdgeMatch) {
-      const left = parseEndpoint(textEdgeMatch[1]);
-      const right = parseEndpoint(textEdgeMatch[4]);
-      upsertNode(left.id, left.label);
-      upsertNode(right.id, right.label);
-      edges.push({
-        from: left.id,
-        to: right.id,
-        label: textEdgeMatch[2].trim(),
-        style: textEdgeMatch[3].includes('.') ? 'dashed' : 'solid',
-      });
-      continue;
+    if (line.length <= 8192) {
+      const dashIdx = line.search(/\s--\s/);
+      let matchedTextEdge = false;
+      if (dashIdx > 0) {
+        const afterDash = line.slice(dashIdx + 4);
+        const arrowMatch = /\s(-->|-.->)\s/.exec(afterDash);
+        if (arrowMatch && arrowMatch.index > 0) {
+          const lbl = afterDash.slice(0, arrowMatch.index).trim();
+          const rightRaw = afterDash.slice(arrowMatch.index + arrowMatch[0].length).trim();
+          const leftRaw = line.slice(0, dashIdx).trim();
+          if (leftRaw && rightRaw && lbl && !lbl.startsWith('>') && !lbl.startsWith('-') && !lbl.includes('>')) {
+            const left = parseEndpoint(leftRaw);
+            const right = parseEndpoint(rightRaw);
+            upsertNode(left.id, left.label);
+            upsertNode(right.id, right.label);
+            edges.push({
+              from: left.id,
+              to: right.id,
+              label: lbl,
+              style: arrowMatch[1].includes('.') ? 'dashed' : 'solid',
+            });
+            matchedTextEdge = true;
+          }
+        }
+      }
+      if (matchedTextEdge) continue;
+
+      const arrowRe = /\s(-->|-.->|==>|---|-\.-)(?:\s*\|([^|\n]{1,256})\||\s+)/;
+      const am = arrowRe.exec(line);
+      if (am && am.index > 0) {
+        const leftRaw = line.slice(0, am.index).trim();
+        const rightRaw = line.slice(am.index + am[0].length).trim();
+        if (leftRaw && rightRaw) {
+          const left = parseEndpoint(leftRaw);
+          const right = parseEndpoint(rightRaw);
+          upsertNode(left.id, left.label);
+          upsertNode(right.id, right.label);
+          edges.push({
+            from: left.id,
+            to: right.id,
+            label: (am[2] || '').trim(),
+            style: am[1].includes('.') ? 'dashed' : 'solid',
+          });
+          continue;
+        }
+      }
     }
 
     const solo = parseEndpoint(line);
@@ -1242,13 +1358,11 @@ function extractMermaid(source) {
 
 function extractDrawio(source) {
   const src = String(source || '');
-  const cellRe = /<mxCell\b((?:"[^"]*"|'[^']*'|[^'">])*?)>/gi;
   const nodes = [];
   const edges = [];
   const zones = [];
-  let m;
-  while ((m = cellRe.exec(src)) !== null) {
-    const a = parseAttributes(m[1]);
+  for (const rawAttrs of scanStartTagAttrs(src, 'mxCell')) {
+    const a = parseAttributes(rawAttrs);
     const id = a.id || '';
     if (!id || id === '0' || id === '1') continue;
     const style = a.style || '';
@@ -1409,15 +1523,20 @@ function extractLegacyDiagramFile(targetPath, cwd = process.cwd()) {
     return { valid: false, error: 'Provide a path to a .mmd, .mermaid, .drawio, .excalidraw, or .puml file.' };
   }
   const resolved = path.resolve(cwd, rawTarget);
-  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+  let st;
+  try {
+    st = assertNotSymlinkIfExists(resolved, 'source diagram file');
+  } catch (err) {
+    return { valid: false, error: err && err.message ? err.message : 'Symlink rejected' };
+  }
+  if (!st || !st.isFile()) {
     return { valid: false, error: `Source diagram file not found: ${rawTarget}` };
   }
-  const st = fs.statSync(resolved);
   if (st.size > MAX_DIAGRAM_FILE_BYTES) {
     return { valid: false, error: `Source diagram file exceeds ${MAX_DIAGRAM_FILE_BYTES} bytes.` };
   }
   const ext = path.extname(resolved).toLowerCase().replace(/^\./, '');
-  const content = fs.readFileSync(resolved, 'utf8');
+  const content = readRegularFileBounded(resolved, MAX_DIAGRAM_FILE_BYTES, 'source diagram file');
   try {
     return { ...extractLegacyDiagram(content, ext), file: path.basename(resolved) };
   } catch (err) {

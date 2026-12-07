@@ -29,6 +29,7 @@ const {
   readRegularFileBounded,
   writeAtomicNoFollow,
 } = require('../lib/fs-safe');
+const { fitArrayFieldByBinarySearch } = require('../lib/safe-scan');
 const {
   MAX_STDOUT_BYTES,
   isEnclaveMode,
@@ -500,6 +501,7 @@ function lintSvgContent(xml, fileLabel = 'input.svg') {
   const findings = [];
   const seenKeys = new Set();
   const addFinding = (rule, category, message, offset = null) => {
+    if (findings.length >= 500) return;
     const key = `${rule}:${offset === null ? 'global' : offset}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
@@ -1539,13 +1541,13 @@ function fitResultWithinBudget(payload, maxBytes = MAX_STDOUT_BYTES - 1) {
       return { json: candidate, bytes: Buffer.byteLength(candidate, 'utf8'), payload: clone };
     }
 
-    while (clone.files.length > 0) {
-      clone.files.pop();
-      candidate = JSON.stringify(clone);
-      if (Buffer.byteLength(candidate, 'utf8') <= maxBytes) {
-        return { json: candidate, bytes: Buffer.byteLength(candidate, 'utf8'), payload: clone };
-      }
-    }
+    const fittedFiles = fitArrayFieldByBinarySearch(
+      clone,
+      (obj) => obj.files,
+      (obj, arr) => { obj.files = arr; },
+      maxBytes
+    );
+    if (fittedFiles) return fittedFiles;
   }
 
   if (typeof clone.stdoutPreview === 'string') clone.stdoutPreview = '';

@@ -19,6 +19,10 @@ const {
   readRegularFileBounded,
   writeAtomicNoFollow,
 } = require('../lib/fs-safe');
+const {
+  fitArrayFieldByBinarySearch,
+  fitLinesByBinarySearch,
+} = require('../lib/safe-scan');
 
 const DATASET_ID = 'wcag-apca-aria';
 const SYNC_HINT = 'crew datasets sync --dataset wcag-apca-aria';
@@ -395,28 +399,37 @@ function scrubString(value, maxLen = 280) {
   return text;
 }
 
-function scrubValue(value, depth = 0) {
+function scrubValue(value, depth = 0, seen = new WeakSet(), budget = { nodes: 4096 }) {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return scrubString(value, 280);
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'boolean') return value;
-  if (depth >= 8) return '[truncated]';
+  if (depth >= 8 || budget.nodes <= 0) return '[truncated]';
+
+  if (typeof value === 'object') {
+    if (seen.has(value)) return '[circular]';
+    seen.add(value);
+    budget.nodes -= 1;
+  }
 
   if (Array.isArray(value)) {
     const out = [];
-    for (let i = 0; i < value.length && i < 64; i += 1) {
-      out.push(scrubValue(value[i], depth + 1));
+    for (let i = 0; i < value.length && i < 64 && budget.nodes > 0; i += 1) {
+      out.push(scrubValue(value[i], depth + 1, seen, budget));
     }
     return out;
   }
 
   if (isPlainObject(value)) {
     const out = {};
+    let keys = 0;
     for (const [key, val] of Object.entries(value)) {
       if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      if (keys >= 128 || budget.nodes <= 0) break;
       const safeKey = scrubString(key, 64);
       if (!safeKey) continue;
-      out[safeKey] = scrubValue(val, depth + 1);
+      out[safeKey] = scrubValue(val, depth + 1, seen, budget);
+      keys += 1;
     }
     return out;
   }
@@ -424,14 +437,22 @@ function scrubValue(value, depth = 0) {
   return scrubString(String(value), 160);
 }
 
-function assertJsonDepth(value, maxDepth = MAX_JSON_DEPTH, depth = 0) {
+function assertJsonDepth(value, maxDepth = MAX_JSON_DEPTH, depth = 0, seen = new WeakSet(), budget = { nodes: 100000 }) {
   if (depth > maxDepth) {
     throw makeError('DATASET_INVALID_BUNDLE', `JSON nesting exceeds max depth of ${maxDepth}`);
   }
   if (!value || typeof value !== 'object') return;
+  if (seen.has(value)) {
+    throw makeError('DATASET_INVALID_BUNDLE', 'Circular JSON structure detected');
+  }
+  budget.nodes -= 1;
+  if (budget.nodes < 0) {
+    throw makeError('DATASET_INVALID_BUNDLE', 'JSON node count exceeds maximum allowed complexity');
+  }
+  seen.add(value);
   if (Array.isArray(value)) {
     for (const item of value) {
-      assertJsonDepth(item, maxDepth, depth + 1);
+      assertJsonDepth(item, maxDepth, depth + 1, seen, budget);
     }
     return;
   }
@@ -439,7 +460,7 @@ function assertJsonDepth(value, maxDepth = MAX_JSON_DEPTH, depth = 0) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
       throw makeError('DATASET_INVALID_BUNDLE', `Forbidden JSON key: ${key}`);
     }
-    assertJsonDepth(value[key], maxDepth, depth + 1);
+    assertJsonDepth(value[key], maxDepth, depth + 1, seen, budget);
   }
 }
 
@@ -960,17 +981,18 @@ function fitJsonWithinBudget(payload, maxBytes = MAX_STDOUT_BYTES) {
     return { json: compact, bytes: Buffer.byteLength(compact, 'utf8'), payload };
   }
 
-  const clone = { ...payload, records: Array.isArray(payload.records) ? [...payload.records] : [] };
-  while (clone.records.length > 0) {
-    clone.records.pop();
-    clone.returned = clone.records.length;
-    clone.truncated = true;
-    const candidate = JSON.stringify(clone);
-    const len = Buffer.byteLength(candidate, 'utf8');
-    if (len <= maxBytes) {
-      return { json: candidate, bytes: len, payload: clone };
-    }
-  }
+  const clone = { ...payload, records: Array.isArray(payload.records) ? [...payload.records] : [], truncated: true };
+  const fitted = fitArrayFieldByBinarySearch(
+    clone,
+    (obj) => obj.records,
+    (obj, arr) => {
+      obj.records = arr;
+      obj.returned = arr.length;
+      obj.truncated = true;
+    },
+    maxBytes
+  );
+  if (fitted) return fitted;
 
   const minimal = {
     dataset: payload.dataset || DATASET_ID,
@@ -1086,12 +1108,7 @@ function formatTextSummary(payload) {
   for (const rec of payload.records) {
     lines.push(`- [${rec.collection}] ${rec.id}: ${rec.summary || rec.title || ''}`);
   }
-  let out = lines.join('\n');
-  while (Buffer.byteLength(out, 'utf8') + 1 > MAX_STDOUT_BYTES && lines.length > 2) {
-    lines.pop();
-    out = lines.join('\n');
-  }
-  return out;
+  return fitLinesByBinarySearch(lines, MAX_STDOUT_BYTES, 2);
 }
 
 function main(argv = process.argv.slice(2)) {

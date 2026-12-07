@@ -32,6 +32,7 @@ const {
   appendNoFollow,
   isPlainObject,
 } = require('../lib/fs-safe');
+const { extractTagBlocks, stripTagBlocks } = require('../lib/safe-scan');
 const {
   isValidBrandSlug,
   normalizeBrandSlug,
@@ -258,7 +259,6 @@ function checkCrewStoreJson(rawText, fileName = '') {
 
 function verifyHtmlInlineScripts(htmlContent, fileName = 'inline.html') {
   const html = String(htmlContent || '');
-  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   const nonJsTypes = new Set([
     'application/json',
     'application/ld+json',
@@ -274,11 +274,19 @@ function verifyHtmlInlineScripts(htmlContent, fileName = 'inline.html') {
 
   let scriptsChecked = 0;
   const errors = [];
-  let match;
+  let lineCursor = 0;
+  let lineCount = 1;
+  const lineAtPos = (idx) => {
+    for (let k = lineCursor; k < idx && k < html.length; k += 1) {
+      if (html.charCodeAt(k) === 10) lineCount += 1;
+    }
+    lineCursor = Math.max(lineCursor, idx);
+    return lineCount;
+  };
 
-  while ((match = scriptRe.exec(html)) !== null) {
-    const attrs = String(match[1] || '');
-    const body = String(match[2] || '');
+  for (const block of extractTagBlocks(html, 'script')) {
+    const attrs = block.attrs;
+    const body = block.body;
 
     const typeMatch = /\btype\s*=\s*(?:["']([^"']*)["']|([^\s>]+))/i.exec(attrs);
     const rawType = typeMatch ? String(typeMatch[1] || typeMatch[2] || '').trim().toLowerCase() : '';
@@ -292,17 +300,16 @@ function verifyHtmlInlineScripts(htmlContent, fileName = 'inline.html') {
     if (!body.trim()) continue;
 
     scriptsChecked += 1;
-    const openTagEndIndex = match.index + match[0].indexOf('>') + 1;
-    const startLine = html.slice(0, openTagEndIndex).split('\n').length;
+    const startLine = lineAtPos(block.openTagEnd);
 
     let compileSource = body;
     if (rawType === 'module') {
       compileSource = body
-        .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*;?/gm, (s) => '\n'.repeat((s.match(/\n/g) || []).length))
-        .replace(/^\s*import\s+['"][^'"]+['"]\s*;?/gm, '')
-        .replace(/^\s*export\s+default\s+/gm, '')
-        .replace(/^\s*export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b)/gm, '')
-        .replace(/^\s*export\s*\{[^}]*\}\s*;?/gm, (s) => '\n'.repeat((s.match(/\n/g) || []).length));
+        .replace(/^[ \t]*import[ \t]+(?![ \t])[\s\S]{0,1024}?from[ \t]+['"][^'"]+['"][ \t]*;?/gm, (s) => '\n'.repeat((s.match(/\n/g) || []).length))
+        .replace(/^[ \t]*import[ \t]+['"][^'"]+['"][ \t]*;?/gm, '')
+        .replace(/^[ \t]*export[ \t]+default[ \t]+/gm, '')
+        .replace(/^[ \t]*export[ \t]+(?=(?:async[ \t]+)?function\b|const\b|let\b|var\b|class\b)/gm, '')
+        .replace(/^[ \t]*export[ \t]*\{[^}]{0,4096}\}[ \t]*;?/gm, (s) => '\n'.repeat((s.match(/\n/g) || []).length));
     }
 
     try {
@@ -343,15 +350,27 @@ function listHtmlFiles(root = process.cwd()) {
 
   const out = [];
   const skip = new Set(['.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.worktrees']);
+  const seenDirs = new Set();
+  const deadline = Date.now() + 5000;
   (function walk(dir, depth) {
-    if (depth > 5 || out.length >= 200) return;
+    if (depth > 5 || out.length >= 200 || Date.now() > deadline) return;
+    try {
+      const st = fs.lstatSync(dir);
+      if (st.isSymbolicLink() || !st.isDirectory()) return;
+      if (st.ino) {
+        const key = `${st.dev}:${st.ino}`;
+        if (seenDirs.has(key)) return;
+        seenDirs.add(key);
+      }
+    } catch { return; }
     let entries = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
-      if (skip.has(e.name)) continue;
+      if (out.length >= 200 || Date.now() > deadline) break;
+      if (e.isSymbolicLink() || skip.has(e.name)) continue;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) walk(full, depth + 1);
-      else if (/\.(?:html|htm)$/i.test(e.name)) {
+      else if (e.isFile() && /\.(?:html|htm)$/i.test(e.name)) {
         out.push(path.relative(root, full).split(path.sep).join('/'));
       }
     }
@@ -363,7 +382,8 @@ function verifyFileOrDirScripts(targetPath, root = process.cwd()) {
   const resolved = targetPath ? path.resolve(root, targetPath) : root;
   const files = [];
   try {
-    const st = fs.statSync(resolved);
+    const st = assertNotSymlinkIfExists(resolved, 'HTML target');
+    if (!st) throw new Error('Target path not found');
     if (st.isFile()) {
       files.push({ abs: resolved, rel: path.relative(root, resolved).split(path.sep).join('/') || path.basename(resolved) });
     } else if (st.isDirectory()) {
@@ -1259,13 +1279,29 @@ const LIVE_GLASS_AUDIT_SCRIPT = `(() => {
 function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
   const html = String(htmlContent || '');
   const issues = [];
+  const lineOfFast = (() => {
+    const nl = [];
+    for (let i = 0; i < html.length; i += 1) {
+      if (html.charCodeAt(i) === 10) nl.push(i);
+    }
+    return (idx) => {
+      let lo = 0;
+      let hi = nl.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (nl[mid] < idx) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo + 1;
+    };
+  })();
 
   // 1. Check <img> tags without alt attribute or with empty/missing src
-  const imgRe = /<img\b([^>]*)>/gi;
+  const imgRe = /<img\b([^<>]*)>/gi;
   let m;
   while ((m = imgRe.exec(html)) !== null) {
     const attrs = m[1] || '';
-    const line = html.slice(0, m.index).split('\n').length;
+    const line = lineOfFast(m.index);
     if (!/\balt\s*=/i.test(attrs) && !/\brole\s*=\s*["']presentation["']/i.test(attrs) && !/\baria-hidden\s*=\s*["']true["']/i.test(attrs)) {
       issues.push({ kind: 'a11y-img-alt', line, message: '<img> missing alt attribute' });
     }
@@ -1278,26 +1314,24 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
   }
 
   // 2. In mobile viewport mode, check for responsive viewport meta tag on full HTML documents
-  if (viewport === 'mobile' && /<head\b/i.test(html) && !/<meta\b[^>]*name\s*=\s*["']viewport["']/i.test(html)) {
+  if (viewport === 'mobile' && /<head\b/i.test(html) && !/<meta\b[^<>]{0,512}name[ \t]*=[ \t]*["']viewport["']/i.test(html)) {
     issues.push({ kind: 'mobile-viewport-meta', line: 1, message: 'HTML <head> missing <meta name="viewport" content="width=device-width, initial-scale=1">' });
   }
 
   // 3. HID Recognition Over Recall & Screen-Reader Check: icon-only <button> without text or aria-label/title
-  const btnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
-  while ((m = btnRe.exec(html)) !== null) {
-    const attrs = m[1] || '';
-    const innerText = String(m[2] || '').replace(/<[^>]+>/g, '').trim();
+  for (const b of extractTagBlocks(html, 'button')) {
+    const attrs = b.attrs;
+    const innerText = String(b.body || '').replace(/<[^<>]+>/g, '').trim();
     if (!innerText && !/\b(?:aria-label|aria-labelledby|title)\s*=/i.test(attrs)) {
-      const line = html.slice(0, m.index).split('\n').length;
-      issues.push({ kind: 'hid-button-label', line, message: 'Icon-only <button> missing accessible label (aria-label or title)' });
+      issues.push({ kind: 'hid-button-label', line: lineOfFast(b.startIndex), message: 'Icon-only <button> missing accessible label (aria-label or title)' });
     }
   }
 
   // 4. HID Form Ergonomics: interactive <input> missing accessible label (aria-label, aria-labelledby, title, or <label for>)
   const labelFors = new Set();
-  const labelForRe = /<label\b[^>]*\bfor\s*=\s*["']([^"']+)["']/gi;
+  const labelForRe = /<label\b[^<>]{0,512}\bfor[ \t]*=[ \t]*["']([^"']+)["']/gi;
   while ((m = labelForRe.exec(html)) !== null) labelFors.add(m[1]);
-  const inputRe = /<input\b([^>]*)>/gi;
+  const inputRe = /<input\b([^<>]*)>/gi;
   while ((m = inputRe.exec(html)) !== null) {
     const attrs = m[1] || '';
     const typeMatch = /\btype\s*=\s*["']([^"']+)["']/i.exec(attrs);
@@ -1306,8 +1340,7 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
     const idMatch = /\bid\s*=\s*["']([^"']+)["']/i.exec(attrs);
     const hasForLabel = idMatch && labelFors.has(idMatch[1]);
     if (!hasForLabel && !/\b(?:aria-label|aria-labelledby|title)\s*=/i.test(attrs)) {
-      const line = html.slice(0, m.index).split('\n').length;
-      issues.push({ kind: 'hid-input-label', line, message: `<input type="${inputType}"> missing <label for> or aria-label` });
+      issues.push({ kind: 'hid-input-label', line: lineOfFast(m.index), message: `<input type="${inputType}"> missing <label for> or aria-label` });
     }
   }
 
@@ -1318,13 +1351,13 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
 
   // 6. Document & Website Structural Hierarchy: <title> and single clear <h1> on full HTML documents
   if (/<head\b/i.test(html)) {
-    const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-    if (!titleMatch || !String(titleMatch[1] || '').trim()) {
+    const titleBlocks = extractTagBlocks(html, 'title');
+    if (titleBlocks.length === 0 || !String(titleBlocks[0].body || '').trim()) {
       issues.push({ kind: 'html-missing-title', line: 1, message: 'HTML <head> missing a non-empty <title> element' });
     }
   }
   if (/<head\b/i.test(html) && /<body\b/i.test(html)) {
-    const h1Matches = html.match(/<h1\b[^>]*>/gi) || [];
+    const h1Matches = html.match(/<h1\b[^<>]*>/gi) || [];
     if (h1Matches.length === 0) {
       issues.push({ kind: 'hid-heading-hierarchy', line: 1, message: 'Full HTML document missing primary <h1> landmark heading' });
     } else if (h1Matches.length > 1) {
@@ -1333,13 +1366,12 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
   }
 
   // 7. Anti-"AI Slop" Placeholder & Boilerplate Copy Check (visible text only)
-  const visibleText = html
-    .replace(/<(?:script|style|noscript)\b[\s\S]*?<\/(?:script|style|noscript)>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ');
+  const visibleText = stripTagBlocks(html, ['script', 'style', 'noscript'], { replacement: ' ' })
+    .replace(/<[^<>]+>/g, ' ');
   const slopPatterns = [
     { re: /\blorem\s+ipsum\b/i, label: 'Lorem ipsum placeholder text' },
     { re: /\bdolor\s+sit\s+amet\b/i, label: 'Latin placeholder copy' },
-    { re: /\[\s*your\s+(?:company|brand|product|tagline|name)\b[^\]]*\]/i, label: 'Unfilled template bracket placeholder' },
+    { re: /\[\s*your\s+(?:company|brand|product|tagline|name)\b[^\[\]\n]{0,128}\]/i, label: 'Unfilled template bracket placeholder' },
     { re: /\b(?:elevate\s+your\s+workflow|unleash\s+the\s+power\s+of\s+ai|insert\s+tagline\s+here)\b/i, label: 'Generic AI-slop filler copy' },
   ];
   for (const sp of slopPatterns) {
@@ -1350,27 +1382,48 @@ function auditStaticHtmlUxAndA11y(htmlContent, viewport = 'desktop') {
   }
 
   // 8. Stray Visible Modal/Overlay Check on initial cold render
-  const dialogOpenRe = /<dialog\b([^>]*\bopen\b[^>]*)>/gi;
-  while ((m = dialogOpenRe.exec(html)) !== null) {
+  const dialogTagRe = /<dialog\b([^<>]*)>/gi;
+  while ((m = dialogTagRe.exec(html)) !== null) {
     const attrs = m[1] || '';
+    if (!/\bopen\b/i.test(attrs)) continue;
     if (!/\bhidden\b/i.test(attrs) && !/\bdata-initial-visible\s*=\s*["']true["']/i.test(attrs)) {
-      const line = html.slice(0, m.index).split('\n').length;
-      issues.push({ kind: 'stray-visible-overlay', line, message: '<dialog open> renders an unintended modal on initial load' });
+      issues.push({ kind: 'stray-visible-overlay', line: lineOfFast(m.index), message: '<dialog open> renders an unintended modal on initial load' });
     }
   }
-  const roleDialogRe = /<([a-z0-9-]+)\b([^>]*\b(?:role\s*=\s*["']dialog["']|aria-modal\s*=\s*["']true["'])[^>]*)>([\s\S]*?)<\/\1>/gi;
-  while ((m = roleDialogRe.exec(html)) !== null) {
+  const openTagRe = /<([a-z0-9-]+)\b([^<>]*)>/gi;
+  const dialogTagsToScan = new Set();
+  const dialogCandidates = [];
+  while ((m = openTagRe.exec(html)) !== null) {
     const attrs = m[2] || '';
-    const inner = String(m[3] || '').replace(/<[^>]+>/g, '').trim();
-    const explicitlyHidden =
-      /\bhidden\b/i.test(attrs) ||
-      /\baria-hidden\s*=\s*["']true["']/i.test(attrs) ||
-      /\bstyle\s*=\s*["'][^"']*display\s*:\s*none/i.test(attrs) ||
-      /\bclass\s*=\s*["'][^"']*\b(?:hidden|is-hidden|d-none|sr-only|closed)\b/i.test(attrs);
-    const explicitlyVisible = /\bstyle\s*=\s*["'][^"']*display\s*:\s*(?:block|flex|grid)/i.test(attrs);
-    if (!explicitlyHidden && (explicitlyVisible || !inner) && !/\bdata-initial-visible\s*=\s*["']true["']/i.test(attrs)) {
-      const line = html.slice(0, m.index).split('\n').length;
-      issues.push({ kind: 'stray-visible-overlay', line, message: 'Modal/dialog container appears visible or empty on initial render without hidden state' });
+    if (/\b(?:role\s*=\s*["']dialog["']|aria-modal\s*=\s*["']true["'])/i.test(attrs)) {
+      const tagLower = m[1].toLowerCase();
+      dialogTagsToScan.add(tagLower);
+      dialogCandidates.push({ tagLower, startIndex: m.index, attrs });
+    }
+  }
+  if (dialogTagsToScan.size > 0) {
+    const blocksByPos = new Map();
+    for (const blk of extractTagBlocks(html, Array.from(dialogTagsToScan))) {
+      blocksByPos.set(blk.startIndex, blk);
+    }
+    for (const cand of dialogCandidates) {
+      const blk = blocksByPos.get(cand.startIndex);
+      if (!blk) continue;
+      const attrs = cand.attrs;
+      const inner = String(blk.body || '').replace(/<[^<>]+>/g, '').trim();
+      const explicitlyHidden =
+        /\bhidden\b/i.test(attrs) ||
+        /\baria-hidden\s*=\s*["']true["']/i.test(attrs) ||
+        /\bstyle\s*=\s*["'][^"']*display\s*:\s*none/i.test(attrs) ||
+        /\bclass\s*=\s*["'][^"']*\b(?:hidden|is-hidden|d-none|sr-only|closed)\b/i.test(attrs);
+      const explicitlyVisible = /\bstyle\s*=\s*["'][^"']*display\s*:\s*(?:block|flex|grid)/i.test(attrs);
+      if (!explicitlyHidden && (explicitlyVisible || !inner) && !/\bdata-initial-visible\s*=\s*["']true["']/i.test(attrs)) {
+        issues.push({
+          kind: 'stray-visible-overlay',
+          line: lineOfFast(cand.startIndex),
+          message: 'Modal/dialog container appears visible or empty on initial render without hidden state',
+        });
+      }
     }
   }
 
@@ -1381,7 +1434,7 @@ function auditLocalHtmlImageAssets(htmlContent, htmlFilePath) {
   const html = String(htmlContent || '');
   const baseDir = path.dirname(htmlFilePath);
   const issues = [];
-  const imgRe = /<img\b([^>]*)>/gi;
+  const imgRe = /<img\b([^<>]*)>/gi;
   let m;
   while ((m = imgRe.exec(html)) !== null) {
     const attrs = m[1] || '';

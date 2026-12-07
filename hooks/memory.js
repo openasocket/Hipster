@@ -22,6 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
+const { assertNotSymlinkIfExists, readRegularFileBounded } = require('../lib/fs-safe');
 const {
   crewConfigDir,
   atomicWriteFile,
@@ -266,26 +267,32 @@ function sanitizeTags(tags) {
     const clean = sanitizeText(String(raw || ''), 32)
       .toLowerCase()
       .replace(/[^a-z0-9._:-]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+      .replace(/^-+/, '')
+      .replace(/(?<!-)-+$/, '');
     if (clean && !out.includes(clean)) out.push(clean);
   }
   return out;
 }
 
-function scrubDeep(value, maxStrLen = 240, depth = 0) {
-  if (depth > 6 || value === null || value === undefined) return value;
+function scrubDeep(value, maxStrLen = 240, depth = 0, seen = new WeakSet(), budget = { nodes: 512 }) {
+  if (depth > 6 || budget.nodes <= 0 || value === null || value === undefined) return value;
   if (typeof value === 'string') return sanitizeText(value, maxStrLen);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
-  if (Array.isArray(value)) return value.slice(0, 64).map((item) => scrubDeep(item, maxStrLen, depth + 1));
+  if (typeof value === 'object') {
+    if (seen.has(value)) return undefined;
+    seen.add(value);
+    budget.nodes -= 1;
+  }
+  if (Array.isArray(value)) return value.slice(0, 64).map((item) => scrubDeep(item, maxStrLen, depth + 1, seen, budget));
   if (typeof value === 'object') {
     const out = {};
     let count = 0;
     for (const [k, v] of Object.entries(value)) {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-      if (count >= 64) break;
+      if (count >= 64 || budget.nodes <= 0) break;
       const cleanKey = sanitizeText(k, 48);
       if (!cleanKey) continue;
-      out[cleanKey] = scrubDeep(v, maxStrLen, depth + 1);
+      out[cleanKey] = scrubDeep(v, maxStrLen, depth + 1, seen, budget);
       count++;
     }
     return out;
@@ -394,7 +401,12 @@ function serializeBoundedJsonlLine(record) {
 
 function readJsonlFile(filePath, expectedEnclaveId) {
   if (!fs.existsSync(filePath)) return [];
-  const raw = fs.readFileSync(filePath, 'utf8');
+  let raw;
+  try {
+    raw = readRegularFileBounded(filePath, 4 * 1024 * 1024, 'memory jsonl');
+  } catch {
+    return [];
+  }
   const records = [];
   for (const line of raw.split('\n')) {
     const trimmed = line.trim();
@@ -525,7 +537,8 @@ function readLearnedSkills(learnedSkillsDir, expectedEnclaveId) {
   if (!fs.existsSync(learnedSkillsDir)) return [];
   let files;
   try {
-    files = fs.readdirSync(learnedSkillsDir).filter((f) => f.endsWith('.md')).sort();
+    assertNotSymlinkIfExists(learnedSkillsDir, 'learned-skills');
+    files = fs.readdirSync(learnedSkillsDir).filter((f) => f.endsWith('.md')).sort().slice(0, 512);
   } catch {
     return [];
   }
@@ -534,7 +547,7 @@ function readLearnedSkills(learnedSkillsDir, expectedEnclaveId) {
     const slug = file.slice(0, -3);
     if (!isValidSkillSlug(slug)) continue;
     try {
-      const raw = fs.readFileSync(path.join(learnedSkillsDir, file), 'utf8');
+      const raw = readRegularFileBounded(path.join(learnedSkillsDir, file), 256 * 1024, `learned skill ${file}`, learnedSkillsDir);
       const parsed = parseLearnedSkillMarkdown(raw, slug);
       if (!parsed) continue;
       if (expectedEnclaveId) {
@@ -857,7 +870,7 @@ function readTeamMemory(teamSlug = 'default', opts = {}) {
   let canonTruth = null;
   if (fs.existsSync(paths.canonTruthPath)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(paths.canonTruthPath, 'utf8'));
+      const parsed = JSON.parse(readRegularFileBounded(paths.canonTruthPath, 256 * 1024, 'canon-truth.json'));
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         assertCompartmentAllowed(parsed.classification || enclaveId, enclaveId);
         canonTruth = parsed;

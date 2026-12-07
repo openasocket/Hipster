@@ -10,24 +10,31 @@ const fs = require('fs');
 const { readInput, readLevel } = require('./lib');
 
 const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
-const UI_FILE_RE = /(?:^|["'\\/\s])[^\s"'`]*\.(?:html?|css|scss|sass|less|jsx|tsx|vue|svelte)(?:["'\s,}]|$)/i;
-const UI_JS_PATH_RE = /(?:^|["'\\/\s])[^\s"'`]*(?:public|client|web|ui|frontend|components|pages|views|assets|static)\/[^\s"'`]*\.(?:js|mjs|ts)(?:["'\s,}]|$)/i;
+const UI_FILE_RE = /(?:^|["'\\/\s])[^\s"'`\\/]*\.(?:html?|css|scss|sass|less|jsx|tsx|vue|svelte)(?=["'\s,}]|$)/i;
+const UI_JS_PATH_RE = /(?:^|["'\\/\s])(?:public|client|web|ui|frontend|components|pages|views|assets|static)\/[^\s"'`]{1,256}\.(?:js|mjs|ts)(?=["'\s,}]|$)/i;
 const WRITE_TOOL_RE = /"name"\s*:\s*"(?:Write|Edit|MultiEdit|NotebookEdit|write_file|edit_file)"/i;
 const HIPSTER_VERIFIED_RE = /(?:mcp__chrome-devtools__|chrome-devtools|hipster-verifier|hooks\/glass\.js|\[HIPSTER-VERIFIED\b)/i;
 
 function readTranscriptTail(transcriptPath) {
   if (!transcriptPath || typeof transcriptPath !== 'string') return '';
   try {
-    const st = fs.statSync(transcriptPath);
-    if (!st.isFile() || st.size === 0) return '';
-    if (st.size <= MAX_TRANSCRIPT_BYTES) {
-      return fs.readFileSync(transcriptPath, 'utf8');
-    }
-    const fd = fs.openSync(transcriptPath, 'r');
+    const st = fs.lstatSync(transcriptPath);
+    if (st.isSymbolicLink() || !st.isFile() || st.size === 0) return '';
+    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+    const fd = fs.openSync(transcriptPath, flags);
     try {
-      const buf = Buffer.alloc(MAX_TRANSCRIPT_BYTES);
-      fs.readSync(fd, buf, 0, MAX_TRANSCRIPT_BYTES, st.size - MAX_TRANSCRIPT_BYTES);
-      return buf.toString('utf8');
+      const fst = fs.fstatSync(fd);
+      if (!fst.isFile() || fst.size === 0) return '';
+      const readSize = Math.min(fst.size, MAX_TRANSCRIPT_BYTES);
+      const offset = fst.size - readSize;
+      const buf = Buffer.alloc(readSize);
+      let total = 0;
+      while (total < readSize) {
+        const n = fs.readSync(fd, buf, total, readSize - total, offset + total);
+        if (n <= 0) break;
+        total += n;
+      }
+      return buf.subarray(0, total).toString('utf8');
     } finally {
       fs.closeSync(fd);
     }

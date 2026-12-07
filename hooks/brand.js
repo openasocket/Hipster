@@ -14,6 +14,7 @@ const net = require('net');
 const http = require('http');
 const https = require('https');
 const { configBase, sanitizeText, atomicWriteJson } = require('./lib');
+const { extractTagBlocks, stripTagBlocks } = require('../lib/safe-scan');
 
 const BRAND_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const ALLOWED_BRAND_MODES = new Set(['strict', 'flexible', 'off']);
@@ -67,7 +68,8 @@ function normalizeBrandSlug(raw) {
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-{2,}/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+/, '')
+    .replace(/(?<!-)-+$/, '')
     .slice(0, 63);
   return BRAND_SLUG_RE.test(s) ? s : '';
 }
@@ -486,11 +488,13 @@ function extractBrandFromOoxmlBuffer(buf, fileName = 'template.pptx') {
   // Parse theme1.xml (works for both PPTX and DOCX!)
   for (const [name, xml] of entries.entries()) {
     if (/theme\d+\.xml$/i.test(name)) {
-      const clrSchemeMatch = /<a:clrScheme\b[^>]*>([\s\S]*?)<\/a:clrScheme>/i.exec(xml);
-      if (clrSchemeMatch) {
-        const block = clrSchemeMatch[1];
+      const clrBlocks = extractTagBlocks(xml, 'a:clrScheme');
+      if (clrBlocks.length > 0) {
+        const block = clrBlocks[0].body;
         const pullTagHex = (tag) => {
-          const m = new RegExp(`<a:${tag}\\b[^>]*>[\\s\\S]*?(?:<a:srgbClr\\b[^>]*val="([0-9A-Fa-f]{6})"|lastClr="([0-9A-Fa-f]{6})")`, 'i').exec(block);
+          const tagBlocks = extractTagBlocks(block, `a:${tag}`);
+          if (tagBlocks.length === 0) return '';
+          const m = /(?:<a:srgbClr\b[^<>]{0,256}val="([0-9A-Fa-f]{6})"|lastClr="([0-9A-Fa-f]{6})")/i.exec(tagBlocks[0].body);
           return m ? normalizeHex(m[1] || m[2]) : '';
         };
         for (const t of ['dk1', 'lt1', 'dk2', 'lt2']) {
@@ -502,14 +506,20 @@ function extractBrandFromOoxmlBuffer(buf, fileName = 'template.pptx') {
           if (h) (i === 1 && !isNeutralHex(h) ? primary : accent).push(h);
         }
       }
-      const maj = /<a:majorFont\b[^>]*>[\s\S]*?<a:latin\b[^>]*typeface="([^"]+)"/i.exec(xml);
-      if (maj) displayFonts.push(maj[1]);
-      const min = /<a:minorFont\b[^>]*>[\s\S]*?<a:latin\b[^>]*typeface="([^"]+)"/i.exec(xml);
-      if (min) bodyFonts.push(min[1]);
+      const majBlocks = extractTagBlocks(xml, 'a:majorFont');
+      if (majBlocks.length > 0) {
+        const maj = /<a:latin\b[^<>]{0,256}typeface="([^"]+)"/i.exec(majBlocks[0].body);
+        if (maj) displayFonts.push(maj[1]);
+      }
+      const minBlocks = extractTagBlocks(xml, 'a:minorFont');
+      if (minBlocks.length > 0) {
+        const min = /<a:latin\b[^<>]{0,256}typeface="([^"]+)"/i.exec(minBlocks[0].body);
+        if (min) bodyFonts.push(min[1]);
+      }
     }
 
     if (/^ppt\/presentation\.xml$/i.test(name)) {
-      const sz = /<p:sldSz\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"/i.exec(xml);
+      const sz = /<p:sldSz\b[^<>]{0,256}cx="(\d+)"[^<>]{0,256}cy="(\d+)"/i.exec(xml);
       if (sz) {
         const ratio = Number(sz[1]) / Math.max(1, Number(sz[2]));
         if (Math.abs(ratio - 4 / 3) < 0.1) slideRatio = '4:3';
@@ -519,10 +529,10 @@ function extractBrandFromOoxmlBuffer(buf, fileName = 'template.pptx') {
     }
 
     if (/^word\/styles\.xml$/i.test(name)) {
-      const fRe = /<w:rFonts\b[^>]*(?:w:ascii|w:hAnsi)="([^"]+)"/gi;
+      const fRe = /<w:rFonts\b[^<>]{0,256}(?:w:ascii|w:hAnsi)="([^"]+)"/gi;
       let fm;
       while ((fm = fRe.exec(xml)) !== null) bodyFonts.push(fm[1]);
-      const cRe = /<w:color\b[^>]*w:val="([0-9A-Fa-f]{6})"/gi;
+      const cRe = /<w:color\b[^<>]{0,256}w:val="([0-9A-Fa-f]{6})"/gi;
       let cm;
       while ((cm = cRe.exec(xml)) !== null) {
         const h = normalizeHex(cm[1]);
@@ -590,12 +600,15 @@ function extractBrandFromPdfBuffer(buf) {
   const chunks = [rawLatin.slice(0, 128 * 1024)];
   const streamRe = /stream\r?\n/g;
   let streamsScanned = 0;
+  let streamAttempts = 0;
   let totalDecompressed = 0;
   let sm;
-  while ((sm = streamRe.exec(rawLatin)) !== null && streamsScanned < LIMITS.MAX_PDF_STREAMS && totalDecompressed < LIMITS.MAX_PDF_TOTAL_TEXT) {
+  while ((sm = streamRe.exec(rawLatin)) !== null && streamsScanned < LIMITS.MAX_PDF_STREAMS && streamAttempts < LIMITS.MAX_PDF_STREAMS * 4 && totalDecompressed < LIMITS.MAX_PDF_TOTAL_TEXT) {
+    streamAttempts += 1;
     const start = sm.index + sm[0].length;
     const end = rawLatin.indexOf('endstream', start);
-    if (end < 0 || end - start > LIMITS.MAX_PDF_STREAM_INFLATE) continue;
+    if (end < 0) break;
+    if (end - start > LIMITS.MAX_PDF_STREAM_INFLATE) continue;
     const headerSlice = rawLatin.slice(Math.max(0, sm.index - 220), sm.index);
     const streamBuf = buf.subarray(start, end);
     let text = '';
@@ -674,31 +687,33 @@ function extractBrandFromCssOrHtml(text) {
   };
 
   // Prioritize CSS custom properties & meta theme-color
-  const metaTheme = /<meta\b[^>]*name=["']theme-color["'][^>]*content=["']([^"']+)["']/i.exec(s);
+  const metaTheme = /<meta\b[^<>]{0,512}name=["']theme-color["'][^<>]{0,512}content=["']([^"']+)["']/i.exec(s);
   if (metaTheme) bump(metaTheme[1], 10);
 
   const explicitPrimary = [];
   const explicitAccent = [];
-  const cssVarRe = /--([a-z0-9_-]*(?:brand|primary|accent|secondary|bg|surface|text|ink|color)[a-z0-9_-]*)\s*:\s*([^;}\n]+)/gi;
+  const allCssVarRe = /(?<![A-Za-z0-9_-])--([a-z0-9_-]{1,128})[ \t]*:[ \t]*([^;}\n]{1,512})/gi;
   let vm;
-  while ((vm = cssVarRe.exec(s)) !== null) {
-    const hm = /#([0-9a-fA-F]{3,8})\b/.exec(vm[2]);
-    if (hm) {
-      const norm = normalizeHex('#' + hm[1]);
-      if (/accent|secondary/i.test(vm[1])) explicitAccent.push(norm);
-      else if (/primary/i.test(vm[1])) explicitPrimary.push(norm);
-      bump(norm, /brand|primary|accent/i.test(vm[1]) ? 8 : 4);
+  while ((vm = allCssVarRe.exec(s)) !== null) {
+    const varName = vm[1];
+    const varVal = vm[2];
+    if (/(?:brand|primary|accent|secondary|bg|surface|text|ink|color)/i.test(varName)) {
+      const hm = /#([0-9a-fA-F]{3,8})\b/.exec(varVal);
+      if (hm) {
+        const norm = normalizeHex('#' + hm[1]);
+        if (/accent|secondary/i.test(varName)) explicitAccent.push(norm);
+        else if (/primary/i.test(varName)) explicitPrimary.push(norm);
+        bump(norm, /brand|primary|accent/i.test(varName) ? 8 : 4);
+      }
     }
-  }
-
-  const fontVarRe = /--([a-z0-9_-]*font[a-z0-9_-]*)\s*:\s*([^;}\n]+)/gi;
-  while ((vm = fontVarRe.exec(s)) !== null) {
-    for (const part of vm[2].split(',')) {
-      const clean = sanitizeFontName(part);
-      if (!clean) continue;
-      if (/mono|code/i.test(vm[1])) monoFonts.push(clean);
-      else if (/display|head|title|serif/i.test(vm[1])) displayFonts.push(clean);
-      else bodyFonts.push(clean);
+    if (/font/i.test(varName)) {
+      for (const part of varVal.split(',')) {
+        const clean = sanitizeFontName(part);
+        if (!clean) continue;
+        if (/mono|code/i.test(varName)) monoFonts.push(clean);
+        else if (/display|head|title|serif/i.test(varName)) displayFonts.push(clean);
+        else bodyFonts.push(clean);
+      }
     }
   }
 
@@ -714,7 +729,7 @@ function extractBrandFromCssOrHtml(text) {
   }
 
   // General font-family rules
-  const ffRe = /font-family\s*:\s*([^;}\n"]+)/gi;
+  const ffRe = /font-family[ \t]*:[ \t]*([^;}\n"]{1,512})/gi;
   let fm;
   while ((fm = ffRe.exec(s)) !== null) {
     for (const part of fm[1].split(',').slice(0, 2)) {
@@ -744,8 +759,8 @@ function extractBrandFromCssOrHtml(text) {
     mono: dedupeFontList(monoFonts, 4),
   };
 
-  const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(s);
-  const titleName = titleMatch ? sanitizeText(titleMatch[1].split(/[|–—-]/)[0], 60) : '';
+  const titleBlocks = extractTagBlocks(s, 'title');
+  const titleName = titleBlocks.length > 0 ? sanitizeText(titleBlocks[0].body.split(/[|–—-]/)[0], 60) : '';
   return { palette, typography, titleName };
 }
 
@@ -754,8 +769,15 @@ function extractBrandFromTokensJson(text) {
   try { obj = JSON.parse(text); } catch { return null; }
   const colors = [];
   const fonts = [];
+  const seen = new WeakSet();
+  let visited = 0;
   const walk = (node, keyPath, depth) => {
-    if (depth > 8 || node == null) return;
+    if (depth > 8 || node == null || visited >= 4096) return;
+    if (typeof node === 'object') {
+      if (seen.has(node)) return;
+      seen.add(node);
+    }
+    visited += 1;
     if (typeof node === 'string') {
       const h = normalizeHex(node);
       if (h) colors.push(h);
@@ -975,9 +997,19 @@ function extractBrandFromFolder(dirPath) {
   let filesVisited = 0;
   let totalRead = 0;
   const deadline = Date.now() + 5000;
+  const seenDirs = new Set();
 
   (function walk(current, depth) {
     if (depth > LIMITS.MAX_FOLDER_DEPTH || filesVisited >= LIMITS.MAX_FOLDER_FILES || totalRead >= LIMITS.MAX_FOLDER_TOTAL_BYTES || Date.now() > deadline) return;
+    try {
+      const curSt = fs.lstatSync(current);
+      if (curSt.isSymbolicLink() || !curSt.isDirectory()) return;
+      if (curSt.ino) {
+        const dirKey = `${curSt.dev}:${curSt.ino}`;
+        if (seenDirs.has(dirKey)) return;
+        seenDirs.add(dirKey);
+      }
+    } catch { return; }
     let entries = [];
     try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
@@ -992,6 +1024,9 @@ function extractBrandFromFolder(dirPath) {
       filesVisited += 1;
 
       const lower = e.name.toLowerCase();
+      if (/\.(?:min\.css|min\.js|map)$/i.test(lower) || lower === 'package-lock.json' || lower === 'yarn.lock' || lower === 'pnpm-lock.yaml') {
+        continue;
+      }
       let st;
       try { st = fs.lstatSync(full); } catch { continue; }
       if (st.isSymbolicLink()) continue;
@@ -1052,7 +1087,7 @@ async function ingestBrandSource(source, options = {}) {
     const baseParsed = new URL(page.url);
     const fragments = [extractBrandFromCssOrHtml(page.body)];
     // Fetch up to 2 same-origin stylesheets safely
-    const linkRe = /<link\b[^>]*rel=["'][^"']*stylesheet[^"']*["'][^>]*href=["']([^"']+)["']/gi;
+    const linkRe = /<link\b[^<>]{0,512}rel=["'][^"'\n]{0,128}stylesheet[^"'\n]{0,128}["'][^<>]{0,512}href=["']([^"']+)["']/gi;
     let lm;
     let cssCount = 0;
     while ((lm = linkRe.exec(page.body)) !== null && cssCount < 2) {
@@ -1128,7 +1163,7 @@ async function ingestBrandSource(source, options = {}) {
 // (HTML / CSS / SVG / PPTX / DOCX / PDF)
 // ---------------------------------------------------------------------------
 
-const PLACEHOLDER_RE = /\b(?:lorem\s+ipsum|dolor\s+sit\s+amet|click\s+to\s+add\s+(?:title|subtitle|text)|elevate\s+your\s+workflow|unleash\s+the\s+power\s+of\s+ai)\b|\[\s*(?:your\s+)?(?:company|brand|client|tagline|date)\b[^\]]*\]/i;
+const PLACEHOLDER_RE = /\b(?:lorem\s+ipsum|dolor\s+sit\s+amet|click\s+to\s+add\s+(?:title|subtitle|text)|elevate\s+your\s+workflow|unleash\s+the\s+power\s+of\s+ai)\b|\[\s*(?:your\s+)?(?:company|brand|client|tagline|date)\b[^\[\]\n]{0,128}\]/i;
 
 function checkTextContentAgainstBrand(text, brandProfile, brandMode = 'strict', fileName = 'artifact.html') {
   const mode = normalizeBrandMode(brandMode, 'strict');
@@ -1172,7 +1207,7 @@ function checkTextContentAgainstBrand(text, brandProfile, brandMode = 'strict', 
   // 2. Font drift check (only when brand defines fonts)
   if (allowedFonts.length > 0) {
     const offFonts = new Set();
-    const ffRe = /font-family\s*:\s*([^;}\n"]+)/gi;
+    const ffRe = /font-family[ \t]*:[ \t]*([^;}\n"]{1,512})/gi;
     let fm;
     while ((fm = ffRe.exec(src)) !== null) {
       const first = sanitizeFontName(fm[1].split(',')[0]);
@@ -1190,7 +1225,7 @@ function checkTextContentAgainstBrand(text, brandProfile, brandMode = 'strict', 
   }
 
   // 3. Placeholder AI-slop check on visible content
-  const visible = src.replace(/<(?:script|style)\b[\s\S]*?<\/(?:script|style)>/gi, ' ').replace(/<[^>]+>/g, ' ');
+  const visible = stripTagBlocks(src, ['script', 'style'], { replacement: ' ' }).replace(/<[^<>]+>/g, ' ');
   if (PLACEHOLDER_RE.test(visible)) {
     issues.push({
       kind: 'brand-placeholder-slop',
@@ -1234,7 +1269,7 @@ function verifyOoxmlArtifactAgainstBrand(buf, fileName, brandProfile, brandMode 
 
     // Color checks (<a:srgbClr val="..."/>, <w:color w:val="..."/>, <w:shd w:fill="..."/>)
     if (allowedHexes.length > 0 || forbiddenHexes.size > 0) {
-      const clrRe = /(?:srgbClr\b[^>]*\bval|w:color\b[^>]*\bw:val|w:shd\b[^>]*\bw:fill)="([0-9A-Fa-f]{6})"/gi;
+      const clrRe = /(?:<a:srgbClr\b[^<>]{0,256}\bval|<w:color\b[^<>]{0,256}\bw:val|<w:shd\b[^<>]{0,256}\bw:fill)="([0-9A-Fa-f]{6})"/gi;
       let cm;
       while ((cm = clrRe.exec(xml)) !== null) {
         const norm = normalizeHex(cm[1]);
@@ -1264,10 +1299,7 @@ function verifyOoxmlArtifactAgainstBrand(buf, fileName, brandProfile, brandMode 
     }
 
     // Visible text extraction (<a:t> or <w:t>) for placeholders, density, and overflow
-    const textTokens = [];
-    const tRe = /<(?:a|w):t\b[^>]*>([\s\S]*?)<\/(?:a|w):t>/gi;
-    let tm;
-    while ((tm = tRe.exec(xml)) !== null) textTokens.push(tm[1]);
+    const textTokens = extractTagBlocks(xml, ['a:t', 'w:t']).map((b) => b.body);
     const joinedText = textTokens.join(' ').replace(/\s+/g, ' ').trim();
 
     if (PLACEHOLDER_RE.test(joinedText)) {
@@ -1288,21 +1320,16 @@ function verifyOoxmlArtifactAgainstBrand(buf, fileName, brandProfile, brandMode 
         });
       }
       // Text-box bounding overflow heuristic per <p:sp> shape
-      const spRe = /<p:sp\b[\s\S]*?<\/p:sp>/gi;
-      let spm;
-      while ((spm = spRe.exec(xml)) !== null) {
-        const shapeXml = spm[0];
-        const ext = /<a:ext\b[^>]*cx="(\d+)"[^>]*cy="(\d+)"/i.exec(shapeXml);
+      for (const spBlock of extractTagBlocks(xml, 'p:sp')) {
+        const shapeXml = spBlock.body;
+        const ext = /<a:ext\b[^<>]{0,256}cx="(\d+)"[^<>]{0,256}cy="(\d+)"/i.exec(shapeXml);
         if (!ext) continue;
         const widthIn = Number(ext[1]) / 914400;
         const heightIn = Number(ext[2]) / 914400;
         if (widthIn <= 0.1 || heightIn <= 0.1) continue;
         const szMatch = /\bsz="(\d+)"/.exec(shapeXml);
         const fontPt = szMatch ? Number(szMatch[1]) / 100 : 18;
-        const spTexts = [];
-        let st;
-        const spTRe = /<a:t\b[^>]*>([\s\S]*?)<\/a:t>/gi;
-        while ((st = spTRe.exec(shapeXml)) !== null) spTexts.push(st[1]);
+        const spTexts = extractTagBlocks(shapeXml, 'a:t').map((b) => b.body);
         const chars = spTexts.join(' ').trim().length;
         if (chars < 30) continue;
         const charsPerLine = Math.max(8, (widthIn * 72) / (fontPt * 0.52));

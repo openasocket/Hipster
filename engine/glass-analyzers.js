@@ -27,6 +27,7 @@ const {
   writeAtomicNoFollow,
   safeCopyFile,
 } = require('../lib/fs-safe');
+const { extractTagBlocks } = require('../lib/safe-scan');
 const {
   MAX_STDOUT_BYTES,
   getCollection,
@@ -408,7 +409,7 @@ async function runAxeAccessibilityAudit(options = {}) {
         if (runDir && cell && cell.id) {
           const safeCellId = assertSafeCellId(cell.id, 'axe report');
           const relArtifact = runRelDir
-            ? `${String(runRelDir).replace(/\\/g, '/').replace(/\/+$/, '')}/analyzers/axe-${safeCellId}.json`
+            ? `${String(runRelDir).replace(/\\/g, '/').replace(/(?<!\/)\/+$/, '')}/analyzers/axe-${safeCellId}.json`
             : `analyzers/axe-${safeCellId}.json`;
           const absArtifact = assertContainedPath(
             runDir,
@@ -682,7 +683,7 @@ function runLighthouseAudit(options = {}) {
   const filename = `lighthouse-${safePreset}.json`;
   const outputPath = path.join(runDir, filename);
   const relArtifact = runRelDir
-    ? `${String(runRelDir).replace(/\\/g, '/').replace(/\/+$/, '')}/${filename}`
+    ? `${String(runRelDir).replace(/\\/g, '/').replace(/(?<!\/)\/+$/, '')}/${filename}`
     : filename;
 
   assertNoAncestorSymlinks(outputPath, 'lighthouse output', stopDir);
@@ -892,12 +893,7 @@ function auditStaticLayoutAndTapTargets(html, viewport, minTapTargetPx = DEFAULT
   const vpHeight = Number(viewport && viewport.height) || (vpId === 'mobile' ? 844 : 900);
 
   const staticOverflowRisks = [];
-  const styleBlockRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
-  let m;
-  const cssBodies = [];
-  while ((m = styleBlockRe.exec(content)) !== null) {
-    cssBodies.push(m[1] || '');
-  }
+  const cssBodies = extractTagBlocks(content, 'style').map((b) => b.body || '');
   const combinedCss = cssBodies.join('\n');
 
   // Check fixed pixel widths in CSS blocks & inline styles exceeding viewport width without max-width: 100%
@@ -919,7 +915,7 @@ function auditStaticLayoutAndTapTargets(html, viewport, minTapTargetPx = DEFAULT
   }
 
   const undersized = [];
-  const interactiveInlineRe = /<(button|a|input|select)\b([^>]*)>/gi;
+  const interactiveInlineRe = /<(button|a|input|select)\b([^<>]*)>/gi;
   let im;
   while ((im = interactiveInlineRe.exec(content)) !== null) {
     const tag = im[1].toLowerCase();
@@ -943,7 +939,7 @@ function auditStaticLayoutAndTapTargets(html, viewport, minTapTargetPx = DEFAULT
   }
 
   // Also check CSS rules targeting button / .btn / [role="button"] with explicit < 44px width/height
-  const cssBtnRuleRe = /((?:button|\.btn|\[role=["']button["']\])[^{]*)\{([^}]*)\}/gi;
+  const cssBtnRuleRe = /((?:button|\.btn|\[role=["']button["']\])[^{};]{0,256})\{([^}]{0,2048})\}/gi;
   let bm;
   while ((bm = cssBtnRuleRe.exec(combinedCss)) !== null) {
     const sel = bm[1].trim().slice(0, 48);
@@ -962,7 +958,7 @@ function auditStaticLayoutAndTapTargets(html, viewport, minTapTargetPx = DEFAULT
     }
   }
 
-  const interactiveCount = (content.match(/<(?:button|select|summary)\b|<input\b(?![^>]*type\s*=\s*["']hidden["'])|role\s*=\s*["'](?:button|tab|menuitem)["']/gi) || []).length;
+  const interactiveCount = (content.match(/<(?:button|select|summary)\b|<input\b(?![^<>]*type\s*=\s*["']hidden["'])|role\s*=\s*["'](?:button|tab|menuitem)["']/gi) || []).length;
   const maxOverflowPx = staticOverflowRisks.reduce((mx, r) => Math.max(mx, Math.max(0, r.widthPx - vpWidth)), 0);
 
   return {
@@ -1049,9 +1045,9 @@ async function runLayoutAndTapTargetAudit(options = {}) {
 
 function parseOdiffOutput(stdout, stderr) {
   const text = `${String(stdout || '')}\n${String(stderr || '')}`;
-  const pctMatch = /(\d+(?:\.\d+)?)\s*%/.exec(text);
+  const pctMatch = /(?<!\d)(\d+(?:\.\d+)?)\s*%/.exec(text);
   const pxMatch = /(?:diff\s*pixels?|different\s*pixels?|pixels?\s*different)\s*[:=]?\s*(\d+)/i.exec(text)
-    || /(\d+)\s+pixels?\b/i.exec(text);
+    || /(?<!\d)(\d+)\s+pixels?\b/i.exec(text);
   return {
     diffPercent: pctMatch ? Number(pctMatch[1]) : null,
     diffPixels: pxMatch ? Number(pxMatch[1]) : null,
@@ -1157,7 +1153,7 @@ function runPixelDiffAudit(options = {}) {
       `diff (${entry.id})`
     );
     const diffRel = runRelDir
-      ? `${String(runRelDir).replace(/\\/g, '/').replace(/\/+$/, '')}/diffs/${entry.id}.diff.png`
+      ? `${String(runRelDir).replace(/\\/g, '/').replace(/(?<!\/)\/+$/, '')}/diffs/${entry.id}.diff.png`
       : `diffs/${entry.id}.diff.png`;
 
     assertNoAncestorSymlinks(entry.shotAbs, `screenshot (${entry.id})`, stopDir);
@@ -1334,7 +1330,7 @@ function runPixelDiffAudit(options = {}) {
 
 function extractReducedMotionBlocks(cssText) {
   const src = String(cssText || '');
-  const headRe = /@media\s*\([^)]*prefers-reduced-motion\s*:\s*reduce[^)]*\)\s*\{/gi;
+  const headRe = /@media\s*\([^()]{0,256}prefers-reduced-motion\s*:\s*reduce[^()]{0,256}\)\s*\{/gi;
   const blocks = [];
   let m;
   while ((m = headRe.exec(src)) !== null) {
@@ -1391,6 +1387,18 @@ function extractReducedMotionBlocks(cssText) {
   return blocks;
 }
 
+function hasBlurRefocusHandler(src) {
+  const lower = String(src || '').toLowerCase();
+  if (!lower.includes('.focus')) return false;
+  for (const stmt of lower.split(/[;{}]/)) {
+    const bIdx = stmt.search(/\b(?:blur|focusout)\b/);
+    if (bIdx === -1) continue;
+    const fIdx = stmt.indexOf('.focus', bIdx);
+    if (fIdx !== -1 && /^\s*\(/.test(stmt.slice(fIdx + 6))) return true;
+  }
+  return false;
+}
+
 function auditStaticKeyboardFocusAndMotion(html, env = process.env, { maxStops = DEFAULT_MAX_TAB_STOPS, maxIssues = 10 } = {}) {
   const content = String(html || '');
   const { list: apgPatterns } = getAriaApgPatterns(env);
@@ -1408,28 +1416,23 @@ function auditStaticKeyboardFocusAndMotion(html, env = process.env, { maxStops =
   };
 
   // Extract CSS from <style> blocks + inline style attributes
-  const styleBlocks = [];
-  const styleRe = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
-  let m;
-  while ((m = styleRe.exec(content)) !== null) {
-    styleBlocks.push(m[1] || '');
-  }
-  const cssText = styleBlocks.join('\n');
+  const cssText = extractTagBlocks(content, 'style').map((b) => b.body || '').join('\n');
 
   const interactiveMatches = content.match(
-    /<(?:button|select|textarea|summary)\b|<a\b[^>]*\bhref\s*=|<input\b(?![^>]*type\s*=\s*["']hidden["'])|\btabindex\s*=\s*["']?-?\d+/gi
+    /<(?:button|select|textarea|summary)\b|<a\b[^<>]*\bhref\s*=|<input\b(?![^<>]*type\s*=\s*["']hidden["'])|\btabindex\s*=\s*["']?-?\d+/gi
   ) || [];
   const tabStopsEstimated = Math.min(maxStops, interactiveMatches.length);
 
   // 1. :focus-visible check
   let focusVisiblePass = true;
   if (interactiveMatches.length > 0) {
-    const focusVisibleRuleRe = /:focus-visible\b[^{]*\{([^}]*)\}/gi;
+    const focusVisibleRuleRe = /:focus-visible\b[^{};]{0,256}\{([^}]{0,4096})\}/gi;
     const focusVisibleBodies = [];
+    let m;
     while ((m = focusVisibleRuleRe.exec(cssText)) !== null) {
       focusVisibleBodies.push(m[1] || '');
     }
-    const focusOutlineNone = /:focus(?!-visible)\b[^{]*\{[^}]*\boutline\s*:\s*(?:none|0)\b/i.test(cssText);
+    const focusOutlineNone = /:focus(?!-visible)\b[^{};]{0,256}\{[^}]{0,2048}\boutline\s*:\s*(?:none|0)\b/i.test(cssText);
 
     if (focusVisibleBodies.length === 0) {
       focusVisiblePass = false;
@@ -1459,7 +1462,7 @@ function auditStaticKeyboardFocusAndMotion(html, env = process.env, { maxStops =
   let focusTrapPass = true;
   let escapeDismissPass = true;
   const hasBlurRefocusTrap = /\bonblur\s*=\s*["'][^"']*\.focus\s*\(/i.test(content)
-    || /(?:blur|focusout)[^;{}]*\.focus\s*\(/i.test(content);
+    || hasBlurRefocusHandler(content);
   if (hasBlurRefocusTrap) {
     focusTrapPass = false;
     pushIssue(
@@ -1481,7 +1484,7 @@ function auditStaticKeyboardFocusAndMotion(html, env = process.env, { maxStops =
     );
   }
 
-  const hasModalMarkup = /<dialog\b[^>]*\bopen\b|\brole\s*=\s*["']dialog["']|\baria-modal\s*=\s*["']true["']/i.test(content);
+  const hasModalMarkup = /<dialog\b[^<>]*\bopen\b|\brole\s*=\s*["']dialog["']|\baria-modal\s*=\s*["']true["']/i.test(content);
   if (hasModalMarkup && !handlesEscape) {
     escapeDismissPass = false;
     pushIssue(
@@ -1494,14 +1497,14 @@ function auditStaticKeyboardFocusAndMotion(html, env = process.env, { maxStops =
   // 3. Inline truncation expanders (▸/▾, aria-expanded)
   let expandersPass = true;
   let expandersChecked = 0;
-  const expanderBtnRe = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
   const idSet = new Set();
   const idRe = /\bid\s*=\s*["']([^"']+)["']/gi;
-  while ((m = idRe.exec(content)) !== null) idSet.add(m[1]);
+  let idm;
+  while ((idm = idRe.exec(content)) !== null) idSet.add(idm[1]);
 
-  while ((m = expanderBtnRe.exec(content)) !== null) {
-    const attrs = m[1] || '';
-    const inner = String(m[2] || '');
+  for (const btnBlock of extractTagBlocks(content, 'button')) {
+    const attrs = btnBlock.attrs || '';
+    const inner = String(btnBlock.body || '');
     const isExpander = /[▸▾]/.test(inner) || /\bdata-expander\b/i.test(attrs) || /\baria-expanded\s*=/i.test(attrs);
     if (!isExpander) continue;
     expandersChecked += 1;

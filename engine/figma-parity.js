@@ -28,6 +28,7 @@ const {
   assertNoAncestorSymlinks,
   readRegularFileBounded,
 } = require('../lib/fs-safe');
+const { fitArrayFieldByBinarySearch } = require('../lib/safe-scan');
 const {
   MAX_STDOUT_BYTES,
   isEnclaveMode,
@@ -35,14 +36,22 @@ const {
   scrubValue,
 } = require('./datasets');
 
-function assertJsonDepth(value, maxDepth = 16, depth = 0) {
+function assertJsonDepth(value, maxDepth = 16, depth = 0, seen = new WeakSet(), budget = { nodes: 100000 }) {
   if (depth > maxDepth) {
     throw makeError('INVALID_JSON_DEPTH', `JSON nesting exceeds max depth of ${maxDepth}`);
   }
   if (!value || typeof value !== 'object') return;
+  if (seen.has(value)) {
+    throw makeError('INVALID_JSON_DEPTH', 'Circular JSON structure detected');
+  }
+  budget.nodes -= 1;
+  if (budget.nodes < 0) {
+    throw makeError('INVALID_JSON_DEPTH', 'JSON node count exceeds maximum allowed complexity');
+  }
+  seen.add(value);
   if (Array.isArray(value)) {
     for (const item of value) {
-      assertJsonDepth(item, maxDepth, depth + 1);
+      assertJsonDepth(item, maxDepth, depth + 1, seen, budget);
     }
     return;
   }
@@ -50,7 +59,7 @@ function assertJsonDepth(value, maxDepth = 16, depth = 0) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
       throw makeError('INVALID_JSON_KEY', `Forbidden JSON key: ${key}`);
     }
-    assertJsonDepth(value[key], maxDepth, depth + 1);
+    assertJsonDepth(value[key], maxDepth, depth + 1, seen, budget);
   }
 }
 
@@ -718,7 +727,7 @@ function canonicalTokenName(rawName, category) {
 
   const rx = prefixesByCategory[category];
   if (rx) s = s.replace(rx, '');
-  s = s.replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+  s = s.replace(/-{2,}/g, '-').replace(/^-+/, '').replace(/(?<!-)-+$/, '');
   return s || 'token';
 }
 
@@ -1013,11 +1022,13 @@ function extractFigmaVariables(bucket, rawVars, sharedIndex = null) {
 
 function extractFigmaNodeTree(bucket, rootNode) {
   const stack = [{ node: rootNode, depth: 0 }];
+  const seen = new WeakSet();
   let visited = 0;
 
   while (stack.length > 0 && visited < MAX_TRAVERSAL_NODES) {
     const { node, depth } = stack.pop();
-    if (!isPlainObject(node) || depth > MAX_TRAVERSAL_DEPTH) continue;
+    if (!isPlainObject(node) || depth > MAX_TRAVERSAL_DEPTH || seen.has(node)) continue;
+    seen.add(node);
     visited += 1;
 
     const nodeName = typeof node.name === 'string' && node.name.trim() ? node.name.trim() : `node-${visited}`;
@@ -1199,11 +1210,14 @@ function stripCssCommentsSimple(cssText) {
 function collectCssRuleBlocks(cssText) {
   const clean = stripCssCommentsSimple(cssText);
   const blocks = [];
+  const MAX_CSS_NEST_DEPTH = 32;
+  const MAX_CSS_BLOCKS = 20000;
 
-  function walk(text) {
+  function walk(text, nestDepth = 0) {
+    if (nestDepth > MAX_CSS_NEST_DEPTH || blocks.length >= MAX_CSS_BLOCKS) return;
     let i = 0;
     const n = text.length;
-    while (i < n) {
+    while (i < n && blocks.length < MAX_CSS_BLOCKS) {
       while (i < n && /[\s;]/.test(text[i])) i += 1;
       if (i >= n) break;
       const braceOpen = text.indexOf('{', i);
@@ -1230,7 +1244,7 @@ function collectCssRuleBlocks(cssText) {
       const body = text.slice(braceOpen + 1, depth === 0 ? j - 1 : n);
       if (selector.startsWith('@')) {
         if (/^@(?:media|supports|layer|container|document)\b/i.test(selector)) {
-          walk(body);
+          walk(body, nestDepth + 1);
         }
       } else if (selector) {
         blocks.push({ selector, body });
@@ -1239,7 +1253,7 @@ function collectCssRuleBlocks(cssText) {
     }
   }
 
-  walk(clean);
+  walk(clean, 0);
   return blocks;
 }
 
@@ -1308,69 +1322,75 @@ function findMatchingParen(str, openIdx) {
   return -1;
 }
 
+const CSS_VAR_FN_RE = /var\s*\(/iy;
+
 function resolveCssVarExpression(rawVal, varMap, visiting = new Set(), depth = 0) {
   const input = String(rawVal || '');
   if (!input || depth > 16 || !/var\s*\(/i.test(input)) return input;
 
+  const MAX_CSS_VAR_OUTPUT = 16384;
   let out = '';
   let i = 0;
-  while (i < input.length) {
-    const slice = input.slice(i);
-    const m = /^var\s*\(/i.exec(slice);
-    const prevCh = i > 0 ? input[i - 1] : '';
-    if (m && !/[A-Za-z0-9_-]/.test(prevCh)) {
-      const openParen = i + m[0].length - 1;
-      const closeParen = findMatchingParen(input, openParen);
-      if (closeParen === -1) {
-        out += input.slice(i);
-        break;
-      }
-      const inside = input.slice(openParen + 1, closeParen);
-      // Split at FIRST top-level comma
-      let commaIdx = -1;
-      let pDepth = 0;
-      let quote = '';
-      for (let k = 0; k < inside.length; k += 1) {
-        const ch = inside[k];
-        if (quote) {
-          if (ch === '\\') {
-            k += 1;
-            continue;
-          }
-          if (ch === quote) quote = '';
-        } else {
-          if (ch === '"' || ch === "'") quote = ch;
-          else if (ch === '(') pDepth += 1;
-          else if (ch === ')') pDepth = Math.max(0, pDepth - 1);
-          else if (pDepth === 0 && ch === ',') {
-            commaIdx = k;
-            break;
+  while (i < input.length && out.length < MAX_CSS_VAR_OUTPUT) {
+    const ch = input[i];
+    if (ch === 'v' || ch === 'V') {
+      CSS_VAR_FN_RE.lastIndex = i;
+      const m = CSS_VAR_FN_RE.exec(input);
+      const prevCh = i > 0 ? input[i - 1] : '';
+      if (m && !/[A-Za-z0-9_-]/.test(prevCh)) {
+        const openParen = i + m[0].length - 1;
+        const closeParen = findMatchingParen(input, openParen);
+        if (closeParen === -1) {
+          out += input.slice(i, i + (MAX_CSS_VAR_OUTPUT - out.length));
+          break;
+        }
+        const inside = input.slice(openParen + 1, closeParen);
+        // Split at FIRST top-level comma
+        let commaIdx = -1;
+        let pDepth = 0;
+        let quote = '';
+        for (let k = 0; k < inside.length; k += 1) {
+          const ic = inside[k];
+          if (quote) {
+            if (ic === '\\') {
+              k += 1;
+              continue;
+            }
+            if (ic === quote) quote = '';
+          } else {
+            if (ic === '"' || ic === "'") quote = ic;
+            else if (ic === '(') pDepth += 1;
+            else if (ic === ')') pDepth = Math.max(0, pDepth - 1);
+            else if (pDepth === 0 && ic === ',') {
+              commaIdx = k;
+              break;
+            }
           }
         }
-      }
 
-      const varName = (commaIdx === -1 ? inside : inside.slice(0, commaIdx)).trim();
-      const fallbackRaw = commaIdx === -1 ? null : inside.slice(commaIdx + 1).trim();
+        const varName = (commaIdx === -1 ? inside : inside.slice(0, commaIdx)).trim();
+        const fallbackRaw = commaIdx === -1 ? null : inside.slice(commaIdx + 1).trim();
 
-      let replacement = '';
-      const hasVar = varMap && typeof varMap.get === 'function' && /^--[A-Za-z0-9_-]+$/.test(varName) && varMap.has(varName);
-      if (hasVar && !visiting.has(varName)) {
-        const nextVisiting = new Set(visiting);
-        nextVisiting.add(varName);
-        const resolved = resolveCssVarExpression(varMap.get(varName), varMap, nextVisiting, depth + 1).trim();
-        if (resolved) {
-          replacement = resolved;
+        let replacement = '';
+        const hasVar = varMap && typeof varMap.get === 'function' && /^--[A-Za-z0-9_-]+$/.test(varName) && varMap.has(varName);
+        if (hasVar && !visiting.has(varName)) {
+          const nextVisiting = new Set(visiting);
+          nextVisiting.add(varName);
+          const resolved = resolveCssVarExpression(varMap.get(varName), varMap, nextVisiting, depth + 1).trim();
+          if (resolved) {
+            replacement = resolved;
+          }
         }
+        if (!replacement && fallbackRaw !== null) {
+          replacement = resolveCssVarExpression(fallbackRaw, varMap, visiting, depth + 1).trim();
+        }
+        out += replacement.slice(0, Math.max(0, MAX_CSS_VAR_OUTPUT - out.length));
+        i = closeParen + 1;
+        continue;
       }
-      if (!replacement && fallbackRaw !== null) {
-        replacement = resolveCssVarExpression(fallbackRaw, varMap, visiting, depth + 1).trim();
-      }
-      out += replacement;
-      i = closeParen + 1;
-      continue;
     }
 
-    out += input[i];
+    out += ch;
     i += 1;
   }
 
@@ -1427,7 +1447,7 @@ function extractCssTokens(cssText) {
   // Fallback for bare CSS custom properties outside rule blocks
   if (parsedBlocks.length === 0) {
     const clean = stripCssCommentsSimple(s);
-    const varRe = /--([A-Za-z0-9_-]+)\s*:\s*([^;}\n]+)/g;
+    const varRe = /(?<![A-Za-z0-9_-])--([A-Za-z0-9_-]{1,128})[ \t]*:[ \t]*([^;}\n]{1,512})/g;
     let m;
     const bareVars = [];
     while ((m = varRe.exec(clean)) !== null) {
@@ -1533,7 +1553,7 @@ function extractLocalTokens(tokensSource, options = {}) {
   const raw = readRegularFileBounded(filePath, MAX_INPUT_FILE_BYTES, 'local tokens file');
   const ext = path.extname(filePath).toLowerCase();
 
-  if (ext === '.css' || (!raw.trim().startsWith('{') && /--[A-Za-z0-9_-]+\s*:/.test(raw))) {
+  if (ext === '.css' || (!raw.trim().startsWith('{') && /(?<![A-Za-z0-9_-])--[A-Za-z0-9_-]{1,128}[ \t]*:/.test(raw))) {
     return extractCssTokens(raw);
   }
 
@@ -1819,15 +1839,13 @@ function fitResultWithinBudget(result, maxBytes = MAX_STDOUT_BYTES - 1) {
   const clone = isPlainObject(safe) ? { ...safe, truncated: true } : { ok: false, truncated: true };
   for (const arrayField of ['extra', 'matched', 'missing', 'drifted', 'violations']) {
     if (!Array.isArray(clone[arrayField])) continue;
-    clone[arrayField] = clone[arrayField].slice();
-    while (clone[arrayField].length > 0) {
-      clone[arrayField].pop();
-      const candidate = JSON.stringify(clone);
-      const bytes = Buffer.byteLength(candidate, 'utf8');
-      if (bytes <= maxBytes) {
-        return { json: candidate, bytes, payload: clone };
-      }
-    }
+    const fitted = fitArrayFieldByBinarySearch(
+      clone,
+      (obj) => obj[arrayField],
+      (obj, arr) => { obj[arrayField] = arr; },
+      maxBytes
+    );
+    if (fitted) return fitted;
   }
 
   const minimal = {

@@ -35,6 +35,10 @@ const {
   writeAtomicNoFollow,
 } = require('../lib/fs-safe');
 const {
+  fitArrayFieldByBinarySearch,
+  fitLinesByBinarySearch,
+} = require('../lib/safe-scan');
+const {
   MAX_STDOUT_BYTES,
   getCollection,
   scrubString,
@@ -376,7 +380,7 @@ function planVerificationMatrix({
   }
 
   const viewportSpecs = resolveViewportSpecs(viewports, env);
-  const relBase = `${String(artifactRelRoot || DEFAULT_ARTIFACT_DIR).replace(/\\/g, '/').replace(/\/+$/, '')}/${safeRunId}`;
+  const relBase = `${String(artifactRelRoot || DEFAULT_ARTIFACT_DIR).replace(/\\/g, '/').replace(/(?<!\/)\/+$/, '')}/${safeRunId}`;
   const cells = [];
   let index = 0;
 
@@ -1311,12 +1315,13 @@ function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
     truncated: true,
   };
 
-  while (clone.topFindings.length > 0) {
-    clone.topFindings.pop();
-    const candidate = JSON.stringify(clone);
-    const len = Buffer.byteLength(candidate, 'utf8');
-    if (len <= maxBytes) return { json: candidate, bytes: len, payload: clone };
-  }
+  const fittedTop = fitArrayFieldByBinarySearch(
+    clone,
+    (obj) => obj.topFindings,
+    (obj, arr) => { obj.topFindings = arr; },
+    maxBytes
+  );
+  if (fittedTop) return fittedTop;
 
   for (const key of Object.keys(clone.analyzers)) {
     const val = clone.analyzers[key];
@@ -1333,12 +1338,13 @@ function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
     if (len <= maxBytes) return { json: candidate, bytes: len, payload: clone };
   }
 
-  while (clone.cells.length > 0) {
-    clone.cells.pop();
-    const candidate = JSON.stringify(clone);
-    const len = Buffer.byteLength(candidate, 'utf8');
-    if (len <= maxBytes) return { json: candidate, bytes: len, payload: clone };
-  }
+  const fittedCells = fitArrayFieldByBinarySearch(
+    clone,
+    (obj) => obj.cells,
+    (obj, arr) => { obj.cells = arr; },
+    maxBytes
+  );
+  if (fittedCells) return fittedCells;
 
   for (const key of Object.keys(clone.analyzers)) {
     const val = clone.analyzers[key];
@@ -1887,12 +1893,7 @@ function formatTextSummary(proof) {
   for (const f of Array.isArray(proof.topFindings) ? proof.topFindings.slice(0, 6) : []) {
     lines.push(`- [${f.severity}:${f.kind}] ${f.cell}: ${f.message}`);
   }
-  let out = lines.join('\n');
-  while (Buffer.byteLength(out, 'utf8') + 1 > MAX_STDOUT_BYTES && lines.length > 2) {
-    lines.pop();
-    out = lines.join('\n');
-  }
-  return out;
+  return fitLinesByBinarySearch(lines, MAX_STDOUT_BYTES, 2);
 }
 
 async function main(argv = process.argv.slice(2)) {
