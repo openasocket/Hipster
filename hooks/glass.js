@@ -1764,6 +1764,8 @@ function syncPersonaAssets(root = process.cwd(), persona = DEFAULT_PERSONA) {
     [`badge-${p}-dark.svg`, 'badge-dark.svg'],
     [`seal-${p}.png`, 'seal.png'],
     [`seal-${p}.svg`, 'seal.svg'],
+    [`seal-${p}-light.png`, 'seal-light.png'],
+    [`seal-${p}-light.svg`, 'seal-light.svg'],
     [`seal-${p}-dark.png`, 'seal-dark.png'],
     [`seal-${p}-dark.svg`, 'seal-dark.svg'],
   ];

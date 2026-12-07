@@ -43,7 +43,7 @@
 
 | **Slick Sammy — Samuel** (`/hipster persona samuel`) | **Slick Sammy — Samantha** (`/hipster persona samantha`) |
 | :---: | :---: |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-samuel-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/logo-samuel.png"><img src="assets/logo-samuel.png" width="200" alt="Slick Sammy — Samuel"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-samuel-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/badge-samuel.png"><img src="assets/badge-samuel.png" width="420" alt="Samuel Badge"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/seal-samuel-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/seal-samuel.png"><img src="assets/seal-samuel.png" width="340" alt="Samuel Verification Seal"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-samantha-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/logo-samantha.png"><img src="assets/logo-samantha.png" width="200" alt="Slick Sammy — Samantha"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-samantha-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/badge-samantha.png"><img src="assets/badge-samantha.png" width="420" alt="Samantha Badge"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/seal-samantha-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/seal-samantha.png"><img src="assets/seal-samantha.png" width="340" alt="Samantha Verification Seal"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-samuel-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/logo-samuel.png"><img src="assets/logo-samuel.png" width="200" alt="Slick Sammy — Samuel"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-samuel-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/badge-samuel.png"><img src="assets/badge-samuel.png" width="420" alt="Samuel Badge"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/seal-samuel-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/seal-samuel.png"><img src="assets/seal-samuel.png" width="210" alt="Samuel Verification Seal"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-samantha-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/logo-samantha.png"><img src="assets/logo-samantha.png" width="200" alt="Slick Sammy — Samantha"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-samantha-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/badge-samantha.png"><img src="assets/badge-samantha.png" width="420" alt="Samantha Badge"></picture><br><br><picture><source media="(prefers-color-scheme: dark)" srcset="assets/seal-samantha-dark.png"><source media="(prefers-color-scheme: light)" srcset="assets/seal-samantha.png"><img src="assets/seal-samantha.png" width="210" alt="Samantha Verification Seal"></picture> |
 
 ---
 
@@ -72,7 +72,7 @@ Hipster draws a hard line between **human ergonomics (invariant)** and **visual 
 | **5. Zero AI Slop Elimination Gate** | Runs a Quiet & Distill pass before sign-off and catches broken local images, missing `<title>`/`<h1>`, off-brand colors/fonts, slide overflow, and placeholder copy during live-glass checks. | Boilerplate `#09090b` dark-zinc + neon-purple/emerald glow heroes, sparkle pill badges (`✨`), stacked identical 3-card icon grids, unmotivated glassmorphism/blobs, `"Click to add title"`, reflexive `Inter`/`Calibri` defaults, and filler copy (*"Elevate your workflow"*, `Lorem ipsum`). |
 
 - **Zero Hardcoded Single-Polarity Colors:** [`/hipster-ux`](skills/hipster-ux/SKILL.md) flags hardcoded hex literals inside components that bypass semantic CSS custom properties or collapse contrast when switching between light and dark OS preferences.
-- **Adaptive `<picture>` README Assets:** Hipster's own README badges (`assets/badge.png` + `assets/badge-dark.png`), verification seals (`assets/seal.png` + `assets/seal-dark.png`), and logos (`assets/logo.png` + `assets/logo-dark.png`) adapt automatically to `prefers-color-scheme: light` and `prefers-color-scheme: dark`—without imposing Hipster's personal palette as a preset theme on your projects.
+- **Adaptive `<picture>` README Assets:** Hipster's own README badges (`assets/badge.png` + `assets/badge-dark.png`), verification seals (`assets/seal.png` / `assets/seal-light.png` + `assets/seal-dark.png`), and logos (`assets/logo.png` + `assets/logo-dark.png`) adapt automatically to `prefers-color-scheme: light` and `prefers-color-scheme: dark`—without imposing Hipster's personal palette as a preset theme on your projects.
 
 ---
 
@@ -434,7 +434,7 @@ Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run **five*
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/seal-dark.png">
       <source media="(prefers-color-scheme: light)" srcset="assets/seal.png">
-      <img src="assets/seal.png" width="380" alt="Polished & Live-Verified with Hipster — Slick Sammy Verified">
+      <img src="assets/seal.png" width="220" alt="Polished & Live-Verified with Hipster — Slick Sammy Verified">
     </picture>
   </a>
 </p>
@@ -470,7 +470,7 @@ Hosts that load [`hooks/claude-hooks.json`](hooks/claude-hooks.json) run **five*
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/openasocket/Hipster/main/assets/seal-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/openasocket/Hipster/main/assets/seal.png">
-  <img src="https://raw.githubusercontent.com/openasocket/Hipster/main/assets/seal.png" width="380" alt="Polished & Live-Verified with Hipster — Slick Sammy Verified">
+  <img src="https://raw.githubusercontent.com/openasocket/Hipster/main/assets/seal.png" width="220" alt="Polished & Live-Verified with Hipster — Slick Sammy Verified">
 </picture>
 ```
 
@@ -544,7 +544,7 @@ npm pack --dry-run --json
 | **Hero (Dual Portrait)** | [`assets/hero-dual.png`](assets/hero-dual.png) | — *(single polarity, no dark variant)* | `1080×520` PNG (displayed at `880px`) |
 | **Hero (Single Portraits)** | [`assets/hero.png`](assets/hero.png) / [`assets/hero-samuel.png`](assets/hero-samuel.png) (`1107×1107`), [`assets/hero-samantha.png`](assets/hero-samantha.png) (`1022×1022`) | — | PNG |
 | **Pill Badge** | [`assets/badge.png`](assets/badge.png) / [`assets/badge.svg`](assets/badge.svg) | [`assets/badge-dark.png`](assets/badge-dark.png) / [`assets/badge-dark.svg`](assets/badge-dark.svg) | `912×56` PNG (`2× Retina` of `456×28` SVG; plus `-samuel` & `-samantha` variants) |
-| **Verification Seal** | [`assets/seal.png`](assets/seal.png) / [`assets/seal.svg`](assets/seal.svg) | [`assets/seal-dark.png`](assets/seal-dark.png) / [`assets/seal-dark.svg`](assets/seal-dark.svg) | `660×316` PNG (`1.74× HiDPI` of `380×182` SVG; plus `-samuel` & `-samantha` variants) |
+| **Verification Seal** | [`assets/seal.png`](assets/seal.png) / [`assets/seal.svg`](assets/seal.svg) ([`seal-light.*`](assets/seal-light.png)) | [`assets/seal-dark.png`](assets/seal-dark.png) / [`assets/seal-dark.svg`](assets/seal-dark.svg) | Canonical `512×512` serrated tax-stamp medallion PNG & SVG (plus `-samuel` & `-samantha` light/dark variants) |
 | **Icons & Favicons** | [`favicon.ico`](favicon.ico), [`assets/favicon.ico`](assets/favicon.ico), [`assets/icons/apple-touch-icon.png`](assets/icons/apple-touch-icon.png) (`180×180`), [`assets/icons/icon-192.png`](assets/icons/icon-192.png) (`192×192`), [`assets/icons/icon-512.png`](assets/icons/icon-512.png) (`512×512`), [`assets/icons/icon-1024.png`](assets/icons/icon-1024.png) (`1024×1024`), [`assets/icons/hipster.icns`](assets/icons/hipster.icns) | — | ICO / PNG / ICNS |
 
 Rebuild assets or switch promoted persona/icon style with:
@@ -564,7 +564,7 @@ AGPL-3.0-only — see [LICENSE](./LICENSE). Commercial dual-licensing for propri
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/seal-dark.png">
       <source media="(prefers-color-scheme: light)" srcset="assets/seal.png">
-      <img src="assets/seal.png" width="380" alt="Polished & Live-Verified with Hipster — Slick Sammy Verified">
+      <img src="assets/seal.png" width="220" alt="Polished & Live-Verified with Hipster — Slick Sammy Verified">
     </picture>
   </a>
 </p>

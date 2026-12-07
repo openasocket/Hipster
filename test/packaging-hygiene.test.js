@@ -36,6 +36,8 @@ test('package.json files allowlist and npm pack --dry-run --json enforce packagi
     'skills/hipster/SKILL.md',
     'assets/badge.svg',
     'assets/seal.svg',
+    'assets/seal-light.svg',
+    'assets/seal-dark.svg',
   ];
   if (fs.existsSync(path.join(ROOT, 'lib', 'fs-safe.js'))) {
     requiredFiles.push('lib/fs-safe.js');

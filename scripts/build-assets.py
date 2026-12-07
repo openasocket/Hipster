@@ -12,6 +12,7 @@ Usage:
 import argparse
 import base64
 import io
+import math
 import os
 import shutil
 import subprocess
@@ -30,6 +31,24 @@ PERSONA_SOURCES = {
     "samuel": ("Slick Sammy (Samuel — Cuffed Beanie & Handlebar)", OPTS_DIR / "hero-option-a-samuel-beanie.png"),
     "samantha": ("Slick Sammy (Samantha — Asymmetric Bob & Hex Frames)", OPTS_DIR / "hero-option-c-samantha-asymmetric.png"),
 }
+
+PERSONA_CODENAMES = {
+    "samuel": "SLICK SAMUEL",
+    "samantha": "SLICK SAMANTHA",
+}
+
+
+def load_persona_portraits(p_name: str, fallback_path: Path) -> tuple[Image.Image, Image.Image, Image.Image]:
+    """Loads canonical refreshed portraits from assets/logo-*.png when present, else extracts from fallback_path."""
+    light_path = ASSETS / f"logo-{p_name}.png"
+    dark_path = ASSETS / f"logo-{p_name}-dark.png"
+    if light_path.exists() and dark_path.exists():
+        clean_white = Image.open(light_path).convert("RGBA")
+        sticker_dark = Image.open(dark_path).convert("RGBA")
+        return clean_white, sticker_dark, sticker_dark
+    if not fallback_path.exists():
+        raise SystemExit(f"Missing character portrait for {p_name}: {fallback_path}")
+    return extract_ink_and_sticker(fallback_path)
 
 
 def load_mono_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -245,98 +264,185 @@ def wrap_svg_with_png(png_img: Image.Image, width: int, height: int, title: str,
     return svg
 
 
-def build_seal_png(sticker_img: Image.Image, theme: str = "gallery") -> Image.Image:
-    """
-    Renders a crisp 2x Retina (660x316 -> displays at 380x182 in SVG) verification seal card.
-      - 'gallery' (default): Gallery Daylight — Warm Editorial Cream card, Espresso Ink, Terracotta & Cobalt accents
-      - 'espresso': Studio Espresso — Warm Vinyl Dark card, Parchment Ink, Amber & Sage accents
-    """
-    W, H = 660, 316
+def _star4_points(cx: float, cy: float, r_outer: float, r_inner: float) -> list[tuple[float, float]]:
+    pts = []
+    for i in range(8):
+        ang = -math.pi / 2 + i * (math.pi / 4)
+        r = r_outer if i % 2 == 0 else r_inner
+        pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+    return pts
+
+
+def _rosette_points(cx: float, cy: float, r_outer: float, notches: int, tooth_depth: float) -> list[tuple[float, float]]:
+    pts = []
+    total = notches * 2
+    r_inner = r_outer - tooth_depth
+    for i in range(total):
+        ang = -math.pi / 2 + i * (2 * math.pi / total)
+        r = r_outer if i % 2 == 0 else r_inner
+        pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+    return pts
+
+
+def build_seal_png(sticker_img: Image.Image, theme: str = "gallery", codename: str = "SLICK SAMUEL") -> Image.Image:
+    """Build canonical 512x512 serrated tax-stamp verification medallion (2x supersampled)."""
+    S = 2  # 2x supersampling -> 1024x1024 downsampled to 512x512 via LANCZOS
+    W = H = 512 * S
+    cx = cy = 256 * S
+
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    header_text = "★   POLISHED & LIVE-VERIFIED WITH HIPSTER   ★"
-    headline = "SLICK-SAMMY LIVE-GLASS VERIFIED"
-    checks = [
-        "✓ 5-Second Hierarchy: primary state & action unmistakable",
-        "✓ All 5 UI States: empty, loading, partial, populated, error",
-        "✓ Multi-Theme & A11y: Gallery, Espresso, Bauhaus & Matcha",
-        "✓ Real Glass Proof: vm.Script + Headless CDP + CLI verified",
-    ]
-    pill_text = "VERIFIED: OBVIOUS   ·   POLISHED   ·   LIVE-GLASS"
-    footer_left = "hipster / slick-sammy"
-    footer_right = "·  Rendered and proven across themes before shipping"
-
-    if theme == "gallery":
-        card_outer_bg = (250, 246, 238, 255)   # Warm Alabaster
-        card_inner_bg = (244, 239, 229, 255)   # Editorial Cream
-        outer_border = (28, 25, 23, 255)       # Espresso Ink
-        inner_border = (200, 75, 49, 150)      # Terracotta inner line
-        header_bg = (232, 224, 210, 255)       # Warm Stone header
-        header_col = (28, 25, 23, 255)
-        dot_col = (200, 75, 49, 255)           # Terracotta dot
-        head_col = (28, 25, 23, 255)
-        check_mark_col = (31, 122, 83, 255)    # Botanical Sage
-        check_text_col = (55, 48, 43, 255)
-        pill_bg = (250, 244, 234, 255)
-        pill_col = (200, 75, 49, 255)
-        divider_col = (200, 190, 175, 255)
-        foot_left_col = (29, 78, 216, 255)     # Editorial Cobalt
-        foot_right_col = (105, 95, 86, 255)
+    if theme in ("gallery", "light"):
+        ground = (250, 246, 238, 255)      # #FAF6EE Light Ground
+        surface = (242, 236, 225, 255)     # #F2ECE1 Warm Parchment
+        ink = (24, 21, 18, 255)            # #181512 Espresso Ink
+        accent = (200, 75, 49, 255)        # #C84B31 Terracotta
+        accent2 = (31, 122, 83, 255)       # #1F7A53 Botanical Sage
+        ribbon_fill = (185, 56, 34, 255)   # #B93822 Deep Terracotta (WCAG AA >= 5.3:1 w/ #FFF)
+        rim_outline = (24, 21, 18, 64)
     else:
-        card_outer_bg = (24, 20, 18, 255)      # Studio Espresso
-        card_inner_bg = (31, 26, 23, 255)
-        outer_border = (217, 119, 6, 255)      # Warm Amber
-        inner_border = (52, 211, 153, 130)
-        header_bg = (42, 34, 29, 255)
-        header_col = (251, 191, 36, 255)
-        dot_col = (249, 115, 22, 255)
-        head_col = (245, 239, 230, 255)
-        check_mark_col = (52, 211, 153, 255)
-        check_text_col = (214, 205, 194, 255)
-        pill_bg = (38, 31, 24, 255)
-        pill_col = (251, 191, 36, 255)
-        divider_col = (75, 64, 56, 255)
-        foot_left_col = (96, 165, 250, 255)
-        foot_right_col = (156, 144, 134, 255)
+        ground = (20, 17, 15, 255)         # #14110F Dark Ground
+        surface = (31, 26, 23, 255)        # #1F1A17 Roasted Walnut
+        ink = (245, 239, 230, 255)         # #F5EFE6 Warm Cream
+        accent = (217, 119, 6, 255)        # #D97706 Warm Amber
+        accent2 = (52, 211, 153, 255)      # #34D399 Signal Emerald
+        ribbon_fill = (180, 83, 9, 255)    # #B45309 Burnished Amber (WCAG AA >= 5.0:1 w/ #FFF)
+        rim_outline = (245, 239, 230, 55)
 
-    draw.rounded_rectangle([2, 2, W - 3, H - 3], radius=24, fill=card_outer_bg, outline=outer_border, width=3)
-    draw.rounded_rectangle([8, 8, W - 9, H - 9], radius=20, fill=card_inner_bg, outline=inner_border, width=1)
+    # 1. Outer 36-tooth serrated tax-stamp rosette
+    rosette = _rosette_points(cx, cy, 238 * S, 36, 16 * S)
+    draw.polygon(rosette, fill=accent)
 
-    draw.rounded_rectangle([14, 14, W - 15, 56], radius=14, fill=header_bg)
-    f_header = load_mono_font(16, bold=True)
-    f_head = load_mono_font(19, bold=True)
-    f_check = load_mono_font(12, bold=False)
-    f_pill = load_mono_font(13, bold=True)
-    f_foot_b = load_mono_font(13, bold=True)
-    f_foot = load_mono_font(12, bold=False)
+    # 2. Inner verification ring band
+    r_band = 210 * S
+    draw.ellipse([cx - r_band, cy - r_band, cx + r_band, cy + r_band], fill=ground)
 
-    draw.text((24, 26), header_text, fill=header_col, font=f_header)
-    draw.ellipse([W - 48, 25, W - 28, 45], fill=dot_col)
+    r_ring1 = 203 * S
+    draw.ellipse([cx - r_ring1, cy - r_ring1, cx + r_ring1, cy + r_ring1], outline=accent2, width=5 * S)
 
-    char_size = 160
+    r_ring2 = 182 * S
+    draw.ellipse([cx - r_ring2, cy - r_ring2, cx + r_ring2, cy + r_ring2], outline=accent, width=int(2.5 * S))
+
+    # 3. 6 perimeter 4-point stars along the open left/right verification ring arcs
+    #    (2, 3, 4, 8, 9, 10 o'clock — never clipped by top or bottom banners)
+    for i in (0, 1, 5, 6, 7, 11):
+        ang = i * (2 * math.pi / 12)
+        sx = cx + math.cos(ang) * (192.5 * S)
+        sy = cy + math.sin(ang) * (192.5 * S)
+        star_col = accent2 if i in (0, 6) else accent
+        draw.polygon(_star4_points(sx, sy, 8.0 * S, 2.8 * S), fill=star_col)
+
+    # 4. Centerpiece circular portrait medallion
+    med_cx, med_cy = cx, 256 * S
+    r_med = 156 * S
+    draw.ellipse(
+        [med_cx - r_med, med_cy - r_med, med_cx + r_med, med_cy + r_med],
+        fill=surface,
+    )
+
+    # Clip canonical comic-ink sticker cleanly inside inner circle and alpha-composite
+    # over the themed `surface` fill so dark mode keeps its rich dark walnut medallion backdrop.
+    r_clip = 150 * S
+    portrait_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    char_size = int(280 * S)
     char_resized = sticker_img.resize((char_size, char_size), Image.Resampling.LANCZOS)
-    img.alpha_composite(char_resized, (16, 74))
+    px = int(med_cx - char_size // 2)
+    py = int(med_cy - char_size // 2 + 4 * S)
+    portrait_layer.alpha_composite(char_resized, (px, py))
 
-    rx = 184
-    draw.text((rx, 72), headline, fill=head_col, font=f_head)
+    clip_mask = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(clip_mask).ellipse(
+        [med_cx - r_clip, med_cy - r_clip, med_cx + r_clip, med_cy + r_clip],
+        fill=255,
+    )
+    r_ch, g_ch, b_ch, a_ch = portrait_layer.split()
+    clipped_alpha = Image.composite(a_ch, Image.new("L", (W, H), 0), clip_mask)
+    clipped_portrait = Image.merge("RGBA", (r_ch, g_ch, b_ch, clipped_alpha))
+    img.alpha_composite(clipped_portrait)
 
-    cy = 106
-    for line in checks:
-        draw.text((rx, cy), line[:1], fill=check_mark_col, font=f_check)
-        draw.text((rx + 14, cy), line[1:], fill=check_text_col, font=f_check)
-        cy += 25
+    # Crisp medallion rim + subtle inner hairline
+    draw.ellipse(
+        [med_cx - r_med, med_cy - r_med, med_cx + r_med, med_cy + r_med],
+        outline=accent,
+        width=int(4.5 * S),
+    )
+    r_inner_rim = 149 * S
+    draw.ellipse(
+        [med_cx - r_inner_rim, med_cy - r_inner_rim, med_cx + r_inner_rim, med_cy + r_inner_rim],
+        outline=rim_outline,
+        width=int(1.5 * S),
+    )
 
-    pill_box = [rx, 212, W - 24, 250]
-    draw.rounded_rectangle(pill_box, radius=10, fill=pill_bg, outline=pill_col, width=2)
-    draw.text((rx + 14, 224), pill_text, fill=pill_col, font=f_pill)
+    # 5. Top identity pill: HIPSTER · SLICK SAMUEL / HIPSTER · SLICK SAMANTHA
+    top_w, top_h = 306 * S, 40 * S
+    top_x = cx - top_w // 2
+    top_y = 54 * S
+    draw.rounded_rectangle(
+        [top_x, top_y, top_x + top_w, top_y + top_h],
+        radius=20 * S,
+        fill=ground,
+        outline=accent,
+        width=3 * S,
+    )
+    f_top = load_mono_font(15 * S, bold=True)
+    top_label = f"HIPSTER · {codename}"
+    tb = draw.textbbox((0, 0), top_label, font=f_top)
+    tw, th = tb[2] - tb[0], tb[3] - tb[1]
+    draw.text(
+        (cx - tw / 2 - tb[0], top_y + (top_h - th) / 2 - tb[1]),
+        top_label,
+        fill=ink,
+        font=f_top,
+    )
 
-    draw.line([(24, 270), (W - 24, 270)], fill=divider_col, width=1)
-    draw.text((24, 283), footer_left, fill=foot_left_col, font=f_foot_b)
-    fb = draw.textbbox((24, 283), footer_left, font=f_foot_b)
-    draw.text((fb[2] + 8, 284), footer_right, fill=foot_right_col, font=f_foot)
+    # 6. Bottom verification ribbon pill: [check] LIVE-GLASS VERIFIED [4-point star]
+    bot_w, bot_h = 312 * S, 44 * S
+    bot_x = cx - bot_w // 2
+    bot_y = 406 * S
+    draw.rounded_rectangle(
+        [bot_x, bot_y, bot_x + bot_w, bot_y + bot_h],
+        radius=22 * S,
+        fill=ribbon_fill,
+        outline=ground,
+        width=int(3.5 * S),
+    )
+    f_bot = load_mono_font(16 * S, bold=True)
+    bot_label = "LIVE-GLASS VERIFIED"
+    bb = draw.textbbox((0, 0), bot_label, font=f_bot)
+    bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+    check_w = 14 * S
+    star_w = 14 * S
+    gap = 11 * S
+    total_w = check_w + gap + bw + gap + star_w
+    start_x = cx - total_w / 2
+    mid_y = bot_y + bot_h / 2
 
-    return img
+    # Vector checkmark (left)
+    ck_x = start_x
+    draw.line(
+        [
+            (ck_x, mid_y + 1 * S),
+            (ck_x + 4.5 * S, mid_y + 5.5 * S),
+            (ck_x + 13 * S, mid_y - 5.5 * S),
+        ],
+        fill=(255, 255, 255, 255),
+        width=int(2.8 * S),
+        joint="curve",
+    )
+    # Centered label
+    text_x = start_x + check_w + gap
+    draw.text(
+        (text_x - bb[0], mid_y - bh / 2 - bb[1]),
+        bot_label,
+        fill=(255, 255, 255, 255),
+        font=f_bot,
+    )
+    # Vector 4-point star (right)
+    star_cx = text_x + bw + gap + star_w / 2
+    draw.polygon(_star4_points(star_cx, mid_y, 7.2 * S, 2.5 * S), fill=(255, 255, 255, 255))
+
+    return img.resize((512, 512), Image.Resampling.LANCZOS)
 
 
 def build_app_icon(clean_white: Image.Image, sticker_dark: Image.Image, style: int = 1, size: int = 1024) -> Image.Image:
@@ -458,6 +564,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--persona", choices=["samuel", "samantha"], default="samuel", help="Active persona to promote to default assets/hero.png & favicon.ico")
     parser.add_argument("--icon", type=int, choices=[1, 2, 3], default=1, help="Icon style (1=Gallery Daylight, 2=Studio Espresso, 3=Bauhaus AAA)")
+    parser.add_argument("--seals-only", action="store_true", help="Rebuild only the 512x512 verification seals from canonical portraits")
     args = parser.parse_args()
 
     ASSETS.mkdir(parents=True, exist_ok=True)
@@ -466,95 +573,90 @@ def main():
 
     personas = {}
     for p_name, (label, path) in PERSONA_SOURCES.items():
-        if not path.exists():
-            raise SystemExit(f"Missing character portrait for {p_name}: {path}")
-        clean_white, transparent_ink, sticker_dark = extract_ink_and_sticker(path)
+        clean_white, transparent_ink, sticker_dark = load_persona_portraits(p_name, path)
         personas[p_name] = (label, clean_white, transparent_ink, sticker_dark)
 
-        clean_white.save(ASSETS / f"hero-{p_name}.png")
-        clean_white.save(ASSETS / f"logo-{p_name}.png")
-        sticker_dark.save(ASSETS / f"logo-{p_name}-dark.png")
+        if not args.seals_only:
+            clean_white.save(ASSETS / f"hero-{p_name}.png")
+            clean_white.save(ASSETS / f"logo-{p_name}.png")
+            sticker_dark.save(ASSETS / f"logo-{p_name}-dark.png")
 
-        # Gallery Daylight (default light) & Studio Espresso (adaptive dark) badges
-        b_light = build_badge_png(sticker_dark, theme="gallery")
-        b_dark = build_badge_png(sticker_dark, theme="espresso")
-        b_light.save(ASSETS / f"badge-{p_name}.png")
-        b_dark.save(ASSETS / f"badge-{p_name}-dark.png")
-        (ASSETS / f"badge-{p_name}.svg").write_text(
-            wrap_svg_with_png(
-                b_light,
-                456,
-                28,
-                "Hipster Verified — Obvious (<5s) · Polished (5 States) · Live-Verified",
-                "Hipster Verified: Obvious, Polished, Live-Verified",
-            ),
-            encoding="utf-8",
-        )
-        (ASSETS / f"badge-{p_name}-dark.svg").write_text(
-            wrap_svg_with_png(
-                b_dark,
-                456,
-                28,
-                "Hipster Verified — Obvious (<5s) · Polished (5 States) · Live-Verified",
-                "Hipster Verified: Obvious, Polished, Live-Verified",
-            ),
-            encoding="utf-8",
-        )
+            # Gallery Daylight (default light) & Studio Espresso (adaptive dark) badges
+            b_light = build_badge_png(sticker_dark, theme="gallery")
+            b_dark = build_badge_png(sticker_dark, theme="espresso")
+            b_light.save(ASSETS / f"badge-{p_name}.png")
+            b_dark.save(ASSETS / f"badge-{p_name}-dark.png")
+            (ASSETS / f"badge-{p_name}.svg").write_text(
+                wrap_svg_with_png(
+                    b_light,
+                    456,
+                    28,
+                    "Hipster Verified — Obvious (<5s) · Polished (5 States) · Live-Verified",
+                    "Hipster Verified: Obvious, Polished, Live-Verified",
+                ),
+                encoding="utf-8",
+            )
+            (ASSETS / f"badge-{p_name}-dark.svg").write_text(
+                wrap_svg_with_png(
+                    b_dark,
+                    456,
+                    28,
+                    "Hipster Verified — Obvious (<5s) · Polished (5 States) · Live-Verified",
+                    "Hipster Verified: Obvious, Polished, Live-Verified",
+                ),
+                encoding="utf-8",
+            )
 
-        # Gallery Daylight (default light) & Studio Espresso (adaptive dark) seals
-        s_light = build_seal_png(sticker_dark, theme="gallery")
-        s_dark = build_seal_png(sticker_dark, theme="espresso")
+        # Canonical 512x512 serrated tax-stamp verification medallions (Light default + explicit Light/Dark PNG + SVG)
+        codename = PERSONA_CODENAMES[p_name]
+        s_light = build_seal_png(sticker_dark, theme="gallery", codename=codename)
+        s_dark = build_seal_png(sticker_dark, theme="espresso", codename=codename)
         s_light.save(ASSETS / f"seal-{p_name}.png")
+        s_light.save(ASSETS / f"seal-{p_name}-light.png")
         s_dark.save(ASSETS / f"seal-{p_name}-dark.png")
-        (ASSETS / f"seal-{p_name}.svg").write_text(
-            wrap_svg_with_png(
-                s_light,
-                380,
-                182,
-                "Polished & Live-Verified with Hipster — Slick Sammy Verified",
-                "Polished and Live-Verified with Hipster: Obvious, Polished, Live-Verified",
-            ),
-            encoding="utf-8",
-        )
-        (ASSETS / f"seal-{p_name}-dark.svg").write_text(
-            wrap_svg_with_png(
-                s_dark,
-                380,
-                182,
-                "Polished & Live-Verified with Hipster — Slick Sammy Verified",
-                "Polished and Live-Verified with Hipster: Obvious, Polished, Live-Verified",
-            ),
-            encoding="utf-8",
-        )
 
-        p_icon = build_app_icon(clean_white, sticker_dark, style=args.icon, size=1024)
-        p_icon.save(ICONS_DIR / f"icon-{p_name}-1024.png")
-        p_icon.save(
-            ICONS_DIR / f"favicon-{p_name}.ico",
-            format="ICO",
-            sizes=[(16, 16), (32, 32), (48, 48), (64, 64)],
-        )
+        title_light = f"Hipster ({codename}) Verification Seal — Live-Glass Verified (Light)"
+        title_dark = f"Hipster ({codename}) Verification Seal — Live-Glass Verified (Dark)"
+        aria = f"Hipster {codename} 512x512 serrated verification seal: Obvious, Polished, Live-Glass Verified"
+        seal_light_svg = wrap_svg_with_png(s_light, 512, 512, title_light, aria)
+        seal_dark_svg = wrap_svg_with_png(s_dark, 512, 512, title_dark, aria)
+        (ASSETS / f"seal-{p_name}.svg").write_text(seal_light_svg, encoding="utf-8")
+        (ASSETS / f"seal-{p_name}-light.svg").write_text(seal_light_svg, encoding="utf-8")
+        (ASSETS / f"seal-{p_name}-dark.svg").write_text(seal_dark_svg, encoding="utf-8")
 
-    dual_hero = build_dual_hero_png(personas["samuel"][1], personas["samantha"][1])
-    dual_hero.save(ASSETS / "hero-dual.png")
+        if not args.seals_only:
+            p_icon = build_app_icon(clean_white, sticker_dark, style=args.icon, size=1024)
+            p_icon.save(ICONS_DIR / f"icon-{p_name}-1024.png")
+            p_icon.save(
+                ICONS_DIR / f"favicon-{p_name}.ico",
+                format="ICO",
+                sizes=[(16, 16), (32, 32), (48, 48), (64, 64)],
+            )
 
     active = args.persona
-    shutil.copyfile(ASSETS / f"hero-{active}.png", ASSETS / "hero.png")
-    shutil.copyfile(ASSETS / f"logo-{active}.png", ASSETS / "logo.png")
-    shutil.copyfile(ASSETS / f"logo-{active}-dark.png", ASSETS / "logo-dark.png")
-    shutil.copyfile(ASSETS / f"badge-{active}.png", ASSETS / "badge.png")
-    shutil.copyfile(ASSETS / f"badge-{active}.svg", ASSETS / "badge.svg")
-    shutil.copyfile(ASSETS / f"badge-{active}-dark.png", ASSETS / "badge-dark.png")
-    shutil.copyfile(ASSETS / f"badge-{active}-dark.svg", ASSETS / "badge-dark.svg")
+    if not args.seals_only:
+        dual_hero = build_dual_hero_png(personas["samuel"][1], personas["samantha"][1])
+        dual_hero.save(ASSETS / "hero-dual.png")
+
+        shutil.copyfile(ASSETS / f"hero-{active}.png", ASSETS / "hero.png")
+        shutil.copyfile(ASSETS / f"logo-{active}.png", ASSETS / "logo.png")
+        shutil.copyfile(ASSETS / f"logo-{active}-dark.png", ASSETS / "logo-dark.png")
+        shutil.copyfile(ASSETS / f"badge-{active}.png", ASSETS / "badge.png")
+        shutil.copyfile(ASSETS / f"badge-{active}.svg", ASSETS / "badge.svg")
+        shutil.copyfile(ASSETS / f"badge-{active}-dark.png", ASSETS / "badge-dark.png")
+        shutil.copyfile(ASSETS / f"badge-{active}-dark.svg", ASSETS / "badge-dark.svg")
+
+        _, act_white, _, act_sticker = personas[active]
+        master_icon = build_app_icon(act_white, act_sticker, style=args.icon, size=1024)
+        export_icon_suite(master_icon, ICONS_DIR, ROOT / "favicon.ico")
+
     shutil.copyfile(ASSETS / f"seal-{active}.png", ASSETS / "seal.png")
     shutil.copyfile(ASSETS / f"seal-{active}.svg", ASSETS / "seal.svg")
+    shutil.copyfile(ASSETS / f"seal-{active}-light.png", ASSETS / "seal-light.png")
+    shutil.copyfile(ASSETS / f"seal-{active}-light.svg", ASSETS / "seal-light.svg")
     shutil.copyfile(ASSETS / f"seal-{active}-dark.png", ASSETS / "seal-dark.png")
     shutil.copyfile(ASSETS / f"seal-{active}-dark.svg", ASSETS / "seal-dark.svg")
-
-    _, act_white, _, act_sticker = personas[active]
-    master_icon = build_app_icon(act_white, act_sticker, style=args.icon, size=1024)
-    export_icon_suite(master_icon, ICONS_DIR, ROOT / "favicon.ico")
-    print(f"Built multi-theme (Gallery Daylight + Studio Espresso) assets for Samuel (A) & Samantha (C); active='{active}'")
+    print(f"Built 512x512 serrated tax-stamp seals (seals_only={args.seals_only}) for Samuel & Samantha; active='{active}'")
 
 
 if __name__ == "__main__":

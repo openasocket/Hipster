@@ -212,3 +212,71 @@ test('scripts/build-assets.py compiles and implements XML escaping, comment vali
     );
   }
 });
+
+function readPngDimensions(pngBuf) {
+  assert.ok(pngBuf.length > 24, 'PNG buffer too short');
+  assert.strictEqual(
+    pngBuf.subarray(0, 8).toString('hex'),
+    '89504e470d0a1a0a',
+    'Invalid PNG signature',
+  );
+  assert.strictEqual(pngBuf.subarray(12, 16).toString('ascii'), 'IHDR', 'Missing IHDR chunk');
+  return {
+    width: pngBuf.readUInt32BE(16),
+    height: pngBuf.readUInt32BE(20),
+  };
+}
+
+test('canonical 512x512 serrated tax-stamp verification seals enforce PNG/SVG parity and light-identity polarity', () => {
+  const stems = [
+    'seal',
+    'seal-light',
+    'seal-dark',
+    'seal-samuel',
+    'seal-samuel-light',
+    'seal-samuel-dark',
+    'seal-samantha',
+    'seal-samantha-light',
+    'seal-samantha-dark',
+  ];
+
+  const pngBytes = {};
+  const svgText = {};
+  for (const stem of stems) {
+    const pngPath = path.join(ASSETS_DIR, `${stem}.png`);
+    const svgPath = path.join(ASSETS_DIR, `${stem}.svg`);
+    assert.strictEqual(fs.existsSync(pngPath), true, `Missing ${stem}.png`);
+    assert.strictEqual(fs.existsSync(svgPath), true, `Missing ${stem}.svg`);
+
+    const png = fs.readFileSync(pngPath);
+    const dims = readPngDimensions(png);
+    assert.deepStrictEqual(dims, { width: 512, height: 512 }, `${stem}.png must be 512x512`);
+
+    const svg = fs.readFileSync(svgPath, 'utf8');
+    assert.match(svg, /\bwidth="512"/, `${stem}.svg missing width="512"`);
+    assert.match(svg, /\bheight="512"/, `${stem}.svg missing height="512"`);
+    assert.match(svg, /\bviewBox="0 0 512 512"/, `${stem}.svg missing viewBox="0 0 512 512"`);
+    const expectedUri = `data:image/png;base64,${png.toString('base64')}`;
+    assert.ok(svg.includes(expectedUri), `${stem}.svg must wrap exact lossless ${stem}.png payload`);
+
+    pngBytes[stem] = png;
+    svgText[stem] = svg;
+  }
+
+  // Light-identity contract: default seal.* === seal-light.* === promoted samuel light
+  assert.ok(pngBytes.seal.equals(pngBytes['seal-light']), 'seal.png must match seal-light.png');
+  assert.ok(pngBytes.seal.equals(pngBytes['seal-samuel']), 'seal.png must match seal-samuel.png');
+  assert.ok(pngBytes.seal.equals(pngBytes['seal-samuel-light']), 'seal.png must match seal-samuel-light.png');
+  assert.strictEqual(svgText.seal, svgText['seal-light'], 'seal.svg must match seal-light.svg');
+  assert.strictEqual(svgText.seal, svgText['seal-samuel'], 'seal.svg must match seal-samuel.svg');
+  assert.strictEqual(svgText.seal, svgText['seal-samuel-light'], 'seal.svg must match seal-samuel-light.svg');
+
+  // Dark contract & distinctness
+  assert.ok(pngBytes['seal-dark'].equals(pngBytes['seal-samuel-dark']), 'seal-dark.png must match seal-samuel-dark.png');
+  assert.ok(!pngBytes['seal-dark'].equals(pngBytes['seal-light']), 'seal-dark.png must differ from seal-light.png');
+
+  // Dual-variant Samantha contract
+  assert.ok(pngBytes['seal-samantha'].equals(pngBytes['seal-samantha-light']), 'seal-samantha.png must match seal-samantha-light.png');
+  assert.ok(!pngBytes['seal-samantha'].equals(pngBytes['seal-samantha-dark']), 'seal-samantha.png must differ from seal-samantha-dark.png');
+  assert.ok(!pngBytes['seal-samantha'].equals(pngBytes['seal-samuel']), 'seal-samantha.png must differ from seal-samuel.png');
+});
