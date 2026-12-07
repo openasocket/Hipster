@@ -871,6 +871,10 @@ function analyzePngBuffer(buf, options = {}) {
     : DEFAULT_COLOR_TOLERANCE;
   const pageNumber = Number.isInteger(options.pageNumber) ? options.pageNumber : 1;
   const pageLabel = String(options.fileLabel || `page-${pageNumber}.png`);
+  const allowFullBleedCover = options.allowFullBleedCover !== false;
+  const isCoverSlide = options.isCoverSlide !== undefined
+    ? Boolean(options.isCoverSlide)
+    : pageNumber === 1;
 
   const decoded = decodePngBuffer(buf);
   const { width, height, rgba } = decoded;
@@ -906,6 +910,15 @@ function analyzePngBuffer(buf, options = {}) {
   const bgB = Math.round(sumB[bestBucket] / Math.max(1, bestCount));
   const backgroundHex = rgbToHex(bgR, bgG, bgB);
 
+  const isBgAt = (x, y) => {
+    const idx = (y * width + x) * 4;
+    return (
+      Math.abs(rgba[idx] - bgR) <= colorTolerance &&
+      Math.abs(rgba[idx + 1] - bgG) <= colorTolerance &&
+      Math.abs(rgba[idx + 2] - bgB) <= colorTolerance
+    );
+  };
+
   // Pass 2: Uniform background coverage + edge/margin clipping detection
   const useFullEdgeMargin = width > edgeMarginPx * 2 && height > edgeMarginPx * 2;
   const effectiveMargin = useFullEdgeMargin ? edgeMarginPx : 1;
@@ -917,16 +930,7 @@ function analyzePngBuffer(buf, options = {}) {
     const isTop = y < effectiveMargin;
     const isBottom = y >= height - effectiveMargin;
     for (let x = 0; x < width; x += 1) {
-      const idx = (y * width + x) * 4;
-      const r = rgba[idx];
-      const g = rgba[idx + 1];
-      const b = rgba[idx + 2];
-      const isBg =
-        Math.abs(r - bgR) <= colorTolerance &&
-        Math.abs(g - bgG) <= colorTolerance &&
-        Math.abs(b - bgB) <= colorTolerance;
-
-      if (isBg) {
+      if (isBgAt(x, y)) {
         uniformPixels += 1;
       } else {
         const isLeft = x < effectiveMargin;
@@ -938,6 +942,194 @@ function analyzePngBuffer(buf, options = {}) {
           if (isBottom) edgeCounts.bottom += 1;
           if (isLeft) edgeCounts.left += 1;
         }
+      }
+    }
+  }
+
+  // Pass 3: Full-bleed cover slide awareness (prevents false positives on intentional bleed covers)
+  let isFullBleedCover = false;
+  let fullBleedEdges = [];
+
+  if (allowFullBleedCover && isCoverSlide && edgeInkPixels > 0 && width >= 20 && height >= 20) {
+    const inwardTol = Math.max(24, colorTolerance * 2);
+    const matchesInward = (x, y, ix, iy) => {
+      const idxA = (y * width + x) * 4;
+      const idxB = (iy * width + ix) * 4;
+      return (
+        Math.abs(rgba[idxA] - rgba[idxB]) <= inwardTol &&
+        Math.abs(rgba[idxA + 1] - rgba[idxB + 1]) <= inwardTol &&
+        Math.abs(rgba[idxA + 2] - rgba[idxB + 2]) <= inwardTol
+      );
+    };
+
+    const outerStats = {
+      top: { total: width, nonBg: 0 },
+      bottom: { total: width, nonBg: 0 },
+      left: { total: height, nonBg: 0 },
+      right: { total: height, nonBg: 0 },
+    };
+    const stripStats = {
+      top: { nonBg: 0, continuous: 0 },
+      bottom: { nonBg: 0, continuous: 0 },
+      left: { nonBg: 0, continuous: 0 },
+      right: { nonBg: 0, continuous: 0 },
+    };
+
+    for (let x = 0; x < width; x += 1) {
+      if (!isBgAt(x, 0)) outerStats.top.nonBg += 1;
+      if (!isBgAt(x, height - 1)) outerStats.bottom.nonBg += 1;
+      for (let y = 0; y < effectiveMargin; y += 1) {
+        if (!isBgAt(x, y)) {
+          stripStats.top.nonBg += 1;
+          if (matchesInward(x, y, x, effectiveMargin)) stripStats.top.continuous += 1;
+        }
+      }
+      for (let y = height - effectiveMargin; y < height; y += 1) {
+        if (!isBgAt(x, y)) {
+          stripStats.bottom.nonBg += 1;
+          if (matchesInward(x, y, x, height - 1 - effectiveMargin)) stripStats.bottom.continuous += 1;
+        }
+      }
+    }
+
+    for (let y = 0; y < height; y += 1) {
+      if (!isBgAt(0, y)) outerStats.left.nonBg += 1;
+      if (!isBgAt(width - 1, y)) outerStats.right.nonBg += 1;
+      for (let x = 0; x < effectiveMargin; x += 1) {
+        if (!isBgAt(x, y)) {
+          stripStats.left.nonBg += 1;
+          if (matchesInward(x, y, effectiveMargin, y)) stripStats.left.continuous += 1;
+        }
+      }
+      for (let x = width - effectiveMargin; x < width; x += 1) {
+        if (!isBgAt(x, y)) {
+          stripStats.right.nonBg += 1;
+          if (matchesInward(x, y, width - 1 - effectiveMargin, y)) stripStats.right.continuous += 1;
+        }
+      }
+    }
+
+    const outerCov = {
+      top: outerStats.top.nonBg / outerStats.top.total,
+      right: outerStats.right.nonBg / outerStats.right.total,
+      bottom: outerStats.bottom.nonBg / outerStats.bottom.total,
+      left: outerStats.left.nonBg / outerStats.left.total,
+    };
+    const contRatio = {
+      top: stripStats.top.nonBg > 0 ? stripStats.top.continuous / stripStats.top.nonBg : 0,
+      right: stripStats.right.nonBg > 0 ? stripStats.right.continuous / stripStats.right.nonBg : 0,
+      bottom: stripStats.bottom.nonBg > 0 ? stripStats.bottom.continuous / stripStats.bottom.nonBg : 0,
+      left: stripStats.left.nonBg > 0 ? stripStats.left.continuous / stripStats.left.nonBg : 0,
+    };
+
+    const allEdgesBleed = ['top', 'right', 'bottom', 'left'].every((e) => outerCov[e] >= 0.85);
+    const totalOuterNonBg = outerStats.top.nonBg + outerStats.right.nonBg + outerStats.bottom.nonBg + outerStats.left.nonBg;
+    const totalOuterPx = outerStats.top.total + outerStats.right.total + outerStats.bottom.total + outerStats.left.total;
+    const totalStripNonBg = stripStats.top.nonBg + stripStats.right.nonBg + stripStats.bottom.nonBg + stripStats.left.nonBg;
+    const totalStripCont = stripStats.top.continuous + stripStats.right.continuous + stripStats.bottom.continuous + stripStats.left.continuous;
+    const perimeterFullBleed =
+      totalOuterNonBg / totalOuterPx >= 0.75 &&
+      totalStripNonBg > 0 &&
+      totalStripCont / totalStripNonBg >= 0.85;
+
+    if (allEdgesBleed || perimeterFullBleed) {
+      isFullBleedCover = true;
+      fullBleedEdges = ['top', 'right', 'bottom', 'left'];
+      edgeCounts.top = 0;
+      edgeCounts.right = 0;
+      edgeCounts.bottom = 0;
+      edgeCounts.left = 0;
+      edgeInkPixels = 0;
+    } else {
+      const primaryEdges = new Set(
+        ['top', 'right', 'bottom', 'left'].filter((e) => outerCov[e] >= 0.90 && contRatio[e] >= 0.85)
+      );
+
+      if (primaryEdges.size > 0) {
+        isFullBleedCover = true;
+        fullBleedEdges = ['top', 'right', 'bottom', 'left'].filter((e) => primaryEdges.has(e));
+
+        const markExemptHorizontal = (yStart, yEnd, inwardY) => {
+          const exemptCols = new Uint8Array(width);
+          const colHasBleedInk = (x) => {
+            let nonBg = 0;
+            for (let y = yStart; y < yEnd; y += 1) {
+              if (!isBgAt(x, y)) {
+                nonBg += 1;
+                if (!matchesInward(x, y, x, inwardY)) return false;
+              }
+            }
+            return nonBg > 0;
+          };
+          if (primaryEdges.has('left')) {
+            for (let x = 0; x < width && colHasBleedInk(x); x += 1) exemptCols[x] = 1;
+          }
+          if (primaryEdges.has('right')) {
+            for (let x = width - 1; x >= 0 && colHasBleedInk(x); x -= 1) exemptCols[x] = 1;
+          }
+          return exemptCols;
+        };
+
+        const markExemptVertical = (xStart, xEnd, inwardX) => {
+          const exemptRows = new Uint8Array(height);
+          const rowHasBleedInk = (y) => {
+            let nonBg = 0;
+            for (let x = xStart; x < xEnd; x += 1) {
+              if (!isBgAt(x, y)) {
+                nonBg += 1;
+                if (!matchesInward(x, y, inwardX, y)) return false;
+              }
+            }
+            return nonBg > 0;
+          };
+          if (primaryEdges.has('top')) {
+            for (let y = 0; y < height && rowHasBleedInk(y); y += 1) exemptRows[y] = 1;
+          }
+          if (primaryEdges.has('bottom')) {
+            for (let y = height - 1; y >= 0 && rowHasBleedInk(y); y -= 1) exemptRows[y] = 1;
+          }
+          return exemptRows;
+        };
+
+        const exemptTopCols = primaryEdges.has('top') ? null : markExemptHorizontal(0, effectiveMargin, effectiveMargin);
+        const exemptBottomCols = primaryEdges.has('bottom') ? null : markExemptHorizontal(height - effectiveMargin, height, height - 1 - effectiveMargin);
+        const exemptLeftRows = primaryEdges.has('left') ? null : markExemptVertical(0, effectiveMargin, effectiveMargin);
+        const exemptRightRows = primaryEdges.has('right') ? null : markExemptVertical(width - effectiveMargin, width, width - 1 - effectiveMargin);
+
+        let remEdgeInk = 0;
+        const remCounts = { top: 0, right: 0, bottom: 0, left: 0 };
+        for (let y = 0; y < height; y += 1) {
+          const isTop = y < effectiveMargin;
+          const isBottom = y >= height - effectiveMargin;
+          for (let x = 0; x < width; x += 1) {
+            const isLeft = x < effectiveMargin;
+            const isRight = x >= width - effectiveMargin;
+            if (!isTop && !isBottom && !isLeft && !isRight) continue;
+            if (isBgAt(x, y)) continue;
+
+            const topBleed = isTop && (primaryEdges.has('top') || (exemptTopCols && exemptTopCols[x] === 1));
+            const bottomBleed = isBottom && (primaryEdges.has('bottom') || (exemptBottomCols && exemptBottomCols[x] === 1));
+            const leftBleed = isLeft && (primaryEdges.has('left') || (exemptLeftRows && exemptLeftRows[y] === 1));
+            const rightBleed = isRight && (primaryEdges.has('right') || (exemptRightRows && exemptRightRows[y] === 1));
+
+            const unexemptTop = isTop && !topBleed;
+            const unexemptBottom = isBottom && !bottomBleed;
+            const unexemptLeft = isLeft && !leftBleed;
+            const unexemptRight = isRight && !rightBleed;
+            if (unexemptTop || unexemptBottom || unexemptLeft || unexemptRight) {
+              remEdgeInk += 1;
+              if (unexemptTop) remCounts.top += 1;
+              if (unexemptRight) remCounts.right += 1;
+              if (unexemptBottom) remCounts.bottom += 1;
+              if (unexemptLeft) remCounts.left += 1;
+            }
+          }
+        }
+        edgeInkPixels = remEdgeInk;
+        edgeCounts.top = remCounts.top;
+        edgeCounts.right = remCounts.right;
+        edgeCounts.bottom = remCounts.bottom;
+        edgeCounts.left = remCounts.left;
       }
     }
   }
@@ -978,6 +1170,8 @@ function analyzePngBuffer(buf, options = {}) {
     uniformPercent,
     inkPixels,
     isNearBlank,
+    isFullBleedCover,
+    fullBleedEdges,
     edgeInkPixels,
     clippedEdges,
     hasEdgeClipping,
@@ -1214,6 +1408,7 @@ function auditDocument(options = {}) {
       backgroundHex: pageAnalysis.backgroundHex,
       uniformPercent: pageAnalysis.uniformPercent,
       isNearBlank: pageAnalysis.isNearBlank,
+      isFullBleedCover: pageAnalysis.isFullBleedCover,
       edgeInkPixels: pageAnalysis.edgeInkPixels,
       clippedEdges: pageAnalysis.clippedEdges,
       hasEdgeClipping: pageAnalysis.hasEdgeClipping,

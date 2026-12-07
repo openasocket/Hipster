@@ -34,9 +34,12 @@ const VOID_TAGS = new Set([
   'link', 'meta', 'param', 'source', 'track', 'wbr',
 ]);
 
-const NEON_HEX_OR_COLOR_RE = /(?:#a855f7|#9333ea|#8b5cf6|#7c3aed|#c084fc|#d946ef|#06b6d4|#22d3ee|#00ffff|#38bdf8|#10b981|#34d399|#00ff88|#4ade80|(?:from|via|to|bg|shadow|ring|text)-(?:purple|violet|fuchsia|cyan|emerald|neon)-(?:400|500|600))\b/gi;
-const DARK_ZINC_RE = /(?:#09090b\b|rgb\(\s*9\s*,\s*9\s*,\s*11\s*\)|bg-zinc-950\b)/i;
-const GLOW_EFFECT_RE = /(?:radial-gradient\s*\(|linear-gradient\s*\(|box-shadow\s*:|filter\s*:\s*[^;]*blur\(|drop-shadow\s*\(|\bblur-(?:xl|2xl|3xl)\b|\bshadow-(?:purple|violet|fuchsia|cyan|emerald|neon)(?:-\d+)?\b)/i;
+const NEON_HEX_OR_COLOR_RE = /(?:#a855f7|#9333ea|#8b5cf6|#7c3aed|#c084fc|#d946ef|#ec4899|#6366f1|#06b6d4|#22d3ee|#00ffff|#38bdf8|#10b981|#34d399|#00ff88|#4ade80|rgba?\(\s*(?:168\s*,\s*85\s*,\s*247|147\s*,\s*51\s*,\s*234|139\s*,\s*92\s*,\s*246|124\s*,\s*58\s*,\s*237|217\s*,\s*70\s*,\s*239|236\s*,\s*72\s*,\s*153|34\s*,\s*211\s*,\s*238|6\s*,\s*182\s*,\s*212|56\s*,\s*189\s*,\s*248|16\s*,\s*185\s*,\s*129|52\s*,\s*211\s*,\s*153)\b|(?:from|via|to|bg|shadow|ring|text)-(?:purple|violet|fuchsia|cyan|pink|indigo|emerald|neon)-(?:400|500|600)(?:\/\d+)?)\b/gi;
+const DARK_CANVAS_RE = /(?:#09090b\b|rgb\(\s*9\s*,\s*9\s*,\s*11\s*\)|bg-zinc-950\b|#020617\b|rgb\(\s*2\s*,\s*6\s*,\s*23\s*\)|bg-slate-950\b|#030712\b|rgb\(\s*3\s*,\s*7\s*,\s*18\s*\)|bg-gray-950\b|#0a0a0a\b|rgb\(\s*10\s*,\s*10\s*,\s*10\s*\)|bg-neutral-950\b|#0b0f19\b|#0f172a\b|rgb\(\s*15\s*,\s*23\s*,\s*42\s*\)|bg-slate-900\b)/i;
+const TW_NEON_SHADOW_RE = /^shadow-(?:purple|violet|fuchsia|cyan|pink|indigo|emerald|neon)(?:-\d+)?(?:\/\d+)?$/i;
+const TW_NEON_STOP_RE = /^(?:from|via|to)-(?:purple|violet|fuchsia|cyan|pink|indigo|emerald|neon)-(?:400|500|600)(?:\/\d+)?$/i;
+const TW_NEON_BG_RE = /^bg-(?:purple|violet|fuchsia|cyan|pink|indigo|emerald|neon)-(?:400|500|600)(?:\/\d+)?$/i;
+const BOILERPLATE_SLOP_COPY_RE = /(?:\blorem\s+ipsum\b|\bdolor\s+sit\s+amet\b|\[\s*your\s+(?:company|brand|product|tagline|name)\b[^\]]*\]|\b(?:elevate|revolutionize|supercharge|transform)\s+your\s+(?:workflow|business|productivity)\b|\bunleash\s+the\s+power\s+of\s+ai\b|\binsert\s+tagline\s+here\b)/i;
 
 const SPARKLE_SYMBOL_RE = /(?:✨|✦|✧|&#10024;|&#x2728;|&#10022;|&#x2726;|&#10023;|&#x2727;)/i;
 const SPARKLE_HYPE_RE = /\b(?:ai-powered|next-gen|introducing|powered by ai|supercharge|now with ai|magic)\b/i;
@@ -699,15 +702,17 @@ function isSparklePillElement(node, html, cssRules) {
   const txt = nodeText(node, html);
   const rawInner = nodeInnerHtml(node, html);
   const hasSparkleText = SPARKLE_SYMBOL_RE.test(rawInner) || SPARKLE_SYMBOL_RE.test(txt);
+  const hasSparkleAttr = /sparkle/i.test(String(node.attrMap['data-icon'] || '')) || node.classes.some((c) => /sparkle/i.test(c));
   const hasSparkleSvg = someDescendant(
     node,
     (d) =>
-      d.tag === 'svg' &&
+      (d.tag === 'svg' || d.tag === 'i' || d.tag === 'span') &&
       (d.classes.some((c) => /sparkle/i.test(c)) ||
         /sparkle/i.test(d.id || '') ||
+        /sparkle/i.test(String(d.attrMap['data-icon'] || '')) ||
         /sparkle/i.test(String(d.attrMap['aria-label'] || '')))
   );
-  if (!hasSparkleText && !hasSparkleSvg) return false;
+  if (!hasSparkleText && !hasSparkleAttr && !hasSparkleSvg) return false;
   if (txt.length > 90) return false;
 
   const hasPillClass = node.classes.some((c) => PILL_CLASS_RE.test(c));
@@ -772,27 +777,85 @@ function isThreeCardGrid(container, cssRules) {
     );
 
   const allCardClass = sigs.every((s) => /(?:card|feature|bento|pillar|tier)/i.test(s.firstClass));
-  return hasGridCss || (allCardClass && allHaveHeadingAndPara);
+  if (allHaveHeadingAndPara && (hasGridCss || allCardClass || sameShape)) return true;
+  return hasGridCss && allCardClass && sameShape;
+}
+
+function hasColocalizedNeonGlowInCssBody(cssBody) {
+  const body = String(cssBody || '');
+  if (!body) return false;
+  const neons = collectNeonMatches(body);
+  if (neons.size === 0) return false;
+
+  const decls = body.split(';');
+  for (const decl of decls) {
+    const colonIdx = decl.indexOf(':');
+    if (colonIdx === -1) continue;
+    const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+    const val = decl.slice(colonIdx + 1).trim();
+    if (!val) continue;
+    const isShadowOrGlowProp =
+      prop === 'box-shadow' ||
+      prop === 'text-shadow' ||
+      (prop === 'filter' && /(?:blur|drop-shadow)\s*\(/i.test(val)) ||
+      ((prop === 'background' || prop === 'background-image') && /(?:radial|linear|conic)-gradient\s*\(/i.test(val));
+    if (isShadowOrGlowProp && collectNeonMatches(val).size > 0) {
+      return true;
+    }
+  }
+
+  // Also detect ambient neon blur orbs where a single rule/style combines filter: blur(...) with a neon background color
+  if (/filter\s*:\s*[^;]*\bblur\s*\(/i.test(body) && /(?:background|background-color)\s*:\s*[^;]*(?:#|rgb)/i.test(body)) {
+    return true;
+  }
+  return false;
+}
+
+function findColocalizedNeonGlow(dom, cssRules) {
+  const matchedNeons = new Set();
+  for (const rule of cssRules) {
+    if (hasColocalizedNeonGlowInCssBody(rule.body)) {
+      for (const n of collectNeonMatches(rule.body)) matchedNeons.add(n);
+    }
+  }
+  for (const node of dom.nodes) {
+    if (hasHiddenAncestor(node)) continue;
+    if (node.style && hasColocalizedNeonGlowInCssBody(node.style)) {
+      for (const n of collectNeonMatches(node.style)) matchedNeons.add(n);
+    }
+    const classes = node.classes || [];
+    const hasNeonShadowCls = classes.some((c) => TW_NEON_SHADOW_RE.test(c));
+    const hasGradDir = classes.some((c) => /^bg-gradient-to-/.test(c));
+    const hasNeonStop = classes.some((c) => TW_NEON_STOP_RE.test(c));
+    const hasBlurOrb = classes.some((c) => /^blur-(?:xl|2xl|3xl)$/.test(c)) && classes.some((c) => TW_NEON_BG_RE.test(c));
+    if (hasNeonShadowCls || (hasGradDir && hasNeonStop) || hasBlurOrb) {
+      for (const c of classes) {
+        if (TW_NEON_SHADOW_RE.test(c) || TW_NEON_STOP_RE.test(c) || TW_NEON_BG_RE.test(c)) {
+          matchedNeons.add(c.toLowerCase());
+        }
+      }
+    }
+  }
+  return matchedNeons;
 }
 
 function auditAiSlopFingerprints({ html, dom, cssRules }) {
   const issues = [];
   const src = String(html || '');
 
-  // 2a. Dark-zinc (#09090b / bg-zinc-950) + neon purple/cyan/emerald glow combo
-  const hasDarkZinc = DARK_ZINC_RE.test(src);
-  if (hasDarkZinc) {
-    const neons = collectNeonMatches(src);
-    const hasGlow = GLOW_EFFECT_RE.test(src);
-    if (neons.size > 0 && (hasGlow || neons.size >= 2)) {
-      const hitLine = Math.max(1, lineAt(src, src.search(DARK_ZINC_RE)));
+  // 2a. Dark canvas (#09090b / bg-zinc-950 / #020617 / #0f172a) + co-localized neon glow/gradient combo
+  const hasDarkCanvas = DARK_CANVAS_RE.test(src);
+  if (hasDarkCanvas) {
+    const colocalizedNeons = findColocalizedNeonGlow(dom, cssRules);
+    if (colocalizedNeons.size > 0) {
+      const hitLine = Math.max(1, lineAt(src, src.search(DARK_CANVAS_RE)));
       issues.push({
         category: 'aiSlop',
         severity: 'error',
         kind: 'slop-dark-neon-glow',
         line: hitLine,
         element: 'theme',
-        message: `Generic AI-slop dark-zinc (#09090b) + neon (${Array.from(neons).slice(0, 3).join(', ')}) glow template detected`,
+        message: `Generic AI-slop dark canvas + neon (${Array.from(colocalizedNeons).slice(0, 3).join(', ')}) glow template detected`,
       });
     }
   }
@@ -925,6 +988,19 @@ function auditAiSlopFingerprints({ html, dom, cssRules }) {
         });
       }
     }
+  }
+
+  // 2f. Unfilled template / boilerplate AI-slop copy
+  const visibleText = stripTagsToText(src);
+  if (BOILERPLATE_SLOP_COPY_RE.test(visibleText)) {
+    issues.push({
+      category: 'aiSlop',
+      severity: 'error',
+      kind: 'slop-boilerplate-copy',
+      line: 1,
+      element: 'copy',
+      message: 'Generic AI-slop cliché or unfilled placeholder copy detected in visible text',
+    });
   }
 
   return issues;

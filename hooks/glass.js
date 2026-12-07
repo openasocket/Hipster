@@ -712,10 +712,314 @@ function formatToolingSummaryLine(env = process.env) {
 // Recursive Alpha-Composited WCAG 2.1 Contrast & Stray Overlay Audit Helpers
 // ---------------------------------------------------------------------------
 
-function parseCssColor(input) {
+const NAMED_CSS_COLORS = Object.freeze({
+  transparent: { r: 0, g: 0, b: 0, a: 0 },
+  black: { r: 0, g: 0, b: 0, a: 1 },
+  white: { r: 255, g: 255, b: 255, a: 1 },
+  red: { r: 255, g: 0, b: 0, a: 1 },
+  green: { r: 0, g: 128, b: 0, a: 1 },
+  blue: { r: 0, g: 0, b: 255, a: 1 },
+  gray: { r: 128, g: 128, b: 128, a: 1 },
+  grey: { r: 128, g: 128, b: 128, a: 1 },
+  yellow: { r: 255, g: 255, b: 0, a: 1 },
+  cyan: { r: 0, g: 255, b: 255, a: 1 },
+  magenta: { r: 255, g: 0, b: 255, a: 1 },
+  orange: { r: 255, g: 165, b: 0, a: 1 },
+  purple: { r: 128, g: 0, b: 128, a: 1 },
+  rebeccapurple: { r: 102, g: 51, b: 153, a: 1 },
+  silver: { r: 192, g: 192, b: 192, a: 1 },
+  navy: { r: 0, g: 0, b: 128, a: 1 },
+  teal: { r: 0, g: 128, b: 128, a: 1 },
+});
+
+function clampByte(v) {
+  return Math.min(255, Math.max(0, Number(v) || 0));
+}
+
+function srgbChannelToLinear(c255) {
+  const s = clampByte(c255) / 255;
+  return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function linearChannelToSrgb255(lin) {
+  const c = Math.min(1, Math.max(0, Number(lin) || 0));
+  const s = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  return Math.min(255, Math.max(0, s * 255));
+}
+
+function parseCssNumberOrPercent(token, percentScale = 1) {
+  const t = String(token || '').trim().toLowerCase();
+  if (!t) return null;
+  if (t === 'none') return 0;
+  if (t.endsWith('%')) {
+    const n = parseFloat(t.slice(0, -1));
+    return Number.isFinite(n) ? (n / 100) * percentScale : null;
+  }
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+function parseCssAlpha(token) {
+  if (token === undefined || token === null || token === '') return 1;
+  const t = String(token).trim().toLowerCase();
+  if (t === 'none') return 0;
+  const val = t.endsWith('%') ? parseFloat(t.slice(0, -1)) / 100 : parseFloat(t);
+  return Number.isFinite(val) ? Math.min(1, Math.max(0, val)) : null;
+}
+
+function parseCssAngleDeg(token) {
+  const t = String(token || '').trim().toLowerCase();
+  if (!t) return null;
+  if (t === 'none') return 0;
+  const m = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)?$/i.exec(t);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  if (!Number.isFinite(n)) return null;
+  const unit = (m[2] || 'deg').toLowerCase();
+  if (unit === 'deg') return ((n % 360) + 360) % 360;
+  if (unit === 'rad') return (((n * 180) / Math.PI) % 360 + 360) % 360;
+  if (unit === 'grad') return ((n * 0.9) % 360 + 360) % 360;
+  if (unit === 'turn') return ((n * 360) % 360 + 360) % 360;
+  return null;
+}
+
+function oklabToSrgbRgba(L, a, b, alpha = 1) {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  const linR = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const linG = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const linB = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+  return {
+    r: linearChannelToSrgb255(linR),
+    g: linearChannelToSrgb255(linG),
+    b: linearChannelToSrgb255(linB),
+    a: Math.min(1, Math.max(0, Number(alpha) || 0)),
+  };
+}
+
+function srgbToOklab(rgba) {
+  const r = srgbChannelToLinear(rgba.r);
+  const g = srgbChannelToLinear(rgba.g);
+  const b = srgbChannelToLinear(rgba.b);
+  const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+  const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+  const s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+  const l_ = Math.cbrt(l);
+  const m_ = Math.cbrt(m);
+  const s_ = Math.cbrt(s);
+  return {
+    L: 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+    a: 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+    b: 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_,
+  };
+}
+
+function srgbToOklch(rgba) {
+  const lab = srgbToOklab(rgba);
+  const C = Math.hypot(lab.a, lab.b);
+  const H = C < 1e-6 ? 0 : (((Math.atan2(lab.b, lab.a) * 180) / Math.PI) + 360) % 360;
+  return { L: lab.L, C, H, achromatic: C < 1e-6 };
+}
+
+function splitTopLevelCssArgs(inner, sep = ',') {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && ch === sep) {
+      parts.push(inner.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start).trim());
+  return parts;
+}
+
+function splitWhitespaceRespectingParens(str) {
+  const tokens = [];
+  let depth = 0;
+  let cur = '';
+  for (let i = 0; i < str.length; i += 1) {
+    const ch = str[i];
+    if (ch === '(') {
+      depth += 1;
+      cur += ch;
+    } else if (ch === ')') {
+      depth = Math.max(0, depth - 1);
+      cur += ch;
+    } else if (depth === 0 && /\s/.test(ch)) {
+      if (cur) {
+        tokens.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) tokens.push(cur);
+  return tokens;
+}
+
+function parseColorMixStop(rawStop, depth) {
+  const tokens = splitWhitespaceRespectingParens(String(rawStop || '').trim());
+  if (tokens.length === 0 || tokens.length > 2) return null;
+  if (tokens.length === 1) {
+    const color = parseCssColorInternal(tokens[0], depth + 1);
+    return color ? { color, pct: null } : null;
+  }
+  const pctRe = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))%$/;
+  if (pctRe.test(tokens[1])) {
+    const color = parseCssColorInternal(tokens[0], depth + 1);
+    const pct = parseFloat(tokens[1]);
+    return color && Number.isFinite(pct) && pct >= 0 && pct <= 100 ? { color, pct } : null;
+  }
+  if (pctRe.test(tokens[0])) {
+    const color = parseCssColorInternal(tokens[1], depth + 1);
+    const pct = parseFloat(tokens[0]);
+    return color && Number.isFinite(pct) && pct >= 0 && pct <= 100 ? { color, pct } : null;
+  }
+  return null;
+}
+
+function interpolateHueDeg(h1, h2, w2, method = 'shorter') {
+  let a = ((h1 % 360) + 360) % 360;
+  let b = ((h2 % 360) + 360) % 360;
+  let diff = b - a;
+  if (method === 'shorter') {
+    if (diff > 180) a += 360;
+    else if (diff < -180) b += 360;
+  } else if (method === 'longer') {
+    if (diff > 0 && diff < 180) a += 360;
+    else if (diff >= -180 && diff <= 0) b += 360;
+  } else if (method === 'increasing') {
+    if (b < a) b += 360;
+  } else if (method === 'decreasing') {
+    if (a < b) a += 360;
+  }
+  return (((a + (b - a) * w2) % 360) + 360) % 360;
+}
+
+function parseColorMix(inner, depth) {
+  const args = splitTopLevelCssArgs(inner, ',');
+  if (args.length !== 3) return null;
+
+  const spaceMatch = /^in\s+(srgb|srgb-linear|oklab|oklch)(?:\s+(shorter|longer|increasing|decreasing)\s+hue)?$/i.exec(args[0]);
+  if (!spaceMatch) return null;
+  const space = spaceMatch[1].toLowerCase();
+  const hueMethod = (spaceMatch[2] || 'shorter').toLowerCase();
+
+  const stop1 = parseColorMixStop(args[1], depth);
+  const stop2 = parseColorMixStop(args[2], depth);
+  if (!stop1 || !stop2) return null;
+
+  let p1 = stop1.pct;
+  let p2 = stop2.pct;
+  if (p1 === null && p2 === null) {
+    p1 = 50;
+    p2 = 50;
+  } else if (p1 === null) {
+    p1 = 100 - p2;
+  } else if (p2 === null) {
+    p2 = 100 - p1;
+  }
+  if (p1 < 0 || p2 < 0) return null;
+  const sum = p1 + p2;
+  if (sum <= 0) return null;
+
+  let alphaMult = 1;
+  if (sum < 100) {
+    alphaMult = sum / 100;
+  }
+  const w1 = p1 / sum;
+  const w2 = p2 / sum;
+  const a1 = stop1.color.a;
+  const a2 = stop2.color.a;
+  const interpAlpha = a1 * w1 + a2 * w2;
+  const outAlpha = Math.min(1, Math.max(0, interpAlpha * alphaMult));
+
+  if (space === 'srgb' || space === 'srgb-linear') {
+    const toSpace = space === 'srgb-linear' ? srgbChannelToLinear : (v) => clampByte(v) / 255;
+    const fromSpace = space === 'srgb-linear' ? linearChannelToSrgb255 : (v) => Math.min(255, Math.max(0, v * 255));
+    const mixChan = (c1, c2) => {
+      const premul = toSpace(c1) * a1 * w1 + toSpace(c2) * a2 * w2;
+      return fromSpace(interpAlpha > 0 ? premul / interpAlpha : 0);
+    };
+    return {
+      r: mixChan(stop1.color.r, stop2.color.r),
+      g: mixChan(stop1.color.g, stop2.color.g),
+      b: mixChan(stop1.color.b, stop2.color.b),
+      a: outAlpha,
+    };
+  }
+
+  if (space === 'oklab') {
+    const lab1 = srgbToOklab(stop1.color);
+    const lab2 = srgbToOklab(stop2.color);
+    const L = interpAlpha > 0 ? (lab1.L * a1 * w1 + lab2.L * a2 * w2) / interpAlpha : 0;
+    const a = interpAlpha > 0 ? (lab1.a * a1 * w1 + lab2.a * a2 * w2) / interpAlpha : 0;
+    const b = interpAlpha > 0 ? (lab1.b * a1 * w1 + lab2.b * a2 * w2) / interpAlpha : 0;
+    return oklabToSrgbRgba(L, a, b, outAlpha);
+  }
+
+  // space === 'oklch'
+  const lch1 = srgbToOklch(stop1.color);
+  const lch2 = srgbToOklch(stop2.color);
+  const L = interpAlpha > 0 ? (lch1.L * a1 * w1 + lch2.L * a2 * w2) / interpAlpha : 0;
+  const C = interpAlpha > 0 ? (lch1.C * a1 * w1 + lch2.C * a2 * w2) / interpAlpha : 0;
+  let H = 0;
+  if (lch1.achromatic && lch2.achromatic) H = 0;
+  else if (lch1.achromatic) H = lch2.H;
+  else if (lch2.achromatic) H = lch1.H;
+  else H = interpolateHueDeg(lch1.H, lch2.H, w2, hueMethod);
+  const rad = (H * Math.PI) / 180;
+  return oklabToSrgbRgba(L, C * Math.cos(rad), C * Math.sin(rad), outAlpha);
+}
+
+function parseHslColor(inner) {
+  const slashParts = splitTopLevelCssArgs(inner, '/');
+  if (slashParts.length > 2) return null;
+  let alphaTok;
+  let coords;
+  if (slashParts.length === 2) {
+    alphaTok = slashParts[1];
+    coords = splitWhitespaceRespectingParens(slashParts[0]);
+  } else if (inner.includes(',')) {
+    const commaParts = splitTopLevelCssArgs(inner, ',');
+    if (commaParts.length !== 3 && commaParts.length !== 4) return null;
+    coords = commaParts.slice(0, 3);
+    alphaTok = commaParts[3];
+  } else {
+    coords = splitWhitespaceRespectingParens(inner);
+  }
+  if (!coords || coords.length !== 3) return null;
+  const h = parseCssAngleDeg(coords[0]);
+  const sPct = parseCssNumberOrPercent(coords[1], 100);
+  const lPct = parseCssNumberOrPercent(coords[2], 100);
+  const a = parseCssAlpha(alphaTok);
+  if (h === null || sPct === null || lPct === null || a === null) return null;
+  const sat = Math.min(1, Math.max(0, sPct / 100));
+  const lig = Math.min(1, Math.max(0, lPct / 100));
+  const k = (n) => (n + h / 30) % 12;
+  const amp = sat * Math.min(lig, 1 - lig);
+  const fn = (n) => lig - amp * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return { r: fn(0) * 255, g: fn(8) * 255, b: fn(4) * 255, a };
+}
+
+function parseCssColorInternal(input, depth = 0) {
+  if (depth > 8) return null;
   const s = String(input || '').trim();
   if (!s) return null;
-  if (/^transparent$/i.test(s)) return { r: 0, g: 0, b: 0, a: 0 };
+  const lower = s.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(NAMED_CSS_COLORS, lower)) {
+    return { ...NAMED_CSS_COLORS[lower] };
+  }
   if (s.startsWith('#')) {
     const hex = s.slice(1);
     if (/^[0-9a-f]{3}$/i.test(hex)) {
@@ -724,6 +1028,14 @@ function parseCssColor(input) {
         g: parseInt(hex[1] + hex[1], 16),
         b: parseInt(hex[2] + hex[2], 16),
         a: 1,
+      };
+    }
+    if (/^[0-9a-f]{4}$/i.test(hex)) {
+      return {
+        r: parseInt(hex[0] + hex[0], 16),
+        g: parseInt(hex[1] + hex[1], 16),
+        b: parseInt(hex[2] + hex[2], 16),
+        a: parseInt(hex[3] + hex[3], 16) / 255,
       };
     }
     if (/^[0-9a-f]{6}$/i.test(hex)) {
@@ -744,18 +1056,57 @@ function parseCssColor(input) {
     }
     return null;
   }
-  const m = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
-  if (!m) return null;
-  let a = 1;
-  if (m[4] !== undefined) {
-    a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+
+  const fnMatch = /^([a-z-]+)\(([\s\S]+)\)$/i.exec(s);
+  if (!fnMatch) return null;
+  const fnName = fnMatch[1].toLowerCase();
+  const inner = fnMatch[2].trim();
+
+  if (fnName === 'rgb' || fnName === 'rgba') {
+    const m = s.match(/^rgba?\(\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+    if (!m) return null;
+    const r = parseCssNumberOrPercent(m[1], 255);
+    const g = parseCssNumberOrPercent(m[2], 255);
+    const b = parseCssNumberOrPercent(m[3], 255);
+    const a = parseCssAlpha(m[4]);
+    if (r === null || g === null || b === null || a === null) return null;
+    return { r: clampByte(r), g: clampByte(g), b: clampByte(b), a };
   }
-  return {
-    r: Math.min(255, Math.max(0, parseFloat(m[1]) || 0)),
-    g: Math.min(255, Math.max(0, parseFloat(m[2]) || 0)),
-    b: Math.min(255, Math.max(0, parseFloat(m[3]) || 0)),
-    a: Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : 1,
-  };
+
+  if (fnName === 'hsl' || fnName === 'hsla') {
+    return parseHslColor(inner);
+  }
+
+  if (fnName === 'oklab' || fnName === 'oklch') {
+    const slashParts = splitTopLevelCssArgs(inner, '/');
+    if (slashParts.length > 2) return null;
+    const coords = splitWhitespaceRespectingParens(slashParts[0]);
+    if (coords.length !== 3) return null;
+    const L = parseCssNumberOrPercent(coords[0], 1);
+    const alpha = parseCssAlpha(slashParts[1]);
+    if (L === null || alpha === null) return null;
+    if (fnName === 'oklab') {
+      const a = parseCssNumberOrPercent(coords[1], 0.4);
+      const b = parseCssNumberOrPercent(coords[2], 0.4);
+      if (a === null || b === null) return null;
+      return oklabToSrgbRgba(Math.min(1, Math.max(0, L)), a, b, alpha);
+    }
+    const C = parseCssNumberOrPercent(coords[1], 0.4);
+    const H = parseCssAngleDeg(coords[2]);
+    if (C === null || C < 0 || H === null) return null;
+    const rad = (H * Math.PI) / 180;
+    return oklabToSrgbRgba(Math.min(1, Math.max(0, L)), C * Math.cos(rad), C * Math.sin(rad), alpha);
+  }
+
+  if (fnName === 'color-mix') {
+    return parseColorMix(inner, depth);
+  }
+
+  return null;
+}
+
+function parseCssColor(input) {
+  return parseCssColorInternal(input, 0);
 }
 
 // Porter-Duff source-over: out = fg * alpha + bg * (1 - alpha) for opaque bg.
@@ -876,7 +1227,9 @@ const LIVE_GLASS_AUDIT_SCRIPT = `(() => {
   }
   const measureOverflow = () => {
     const sw = Math.max(Math.ceil(document.documentElement.scrollWidth || 0), Math.ceil((document.body && document.body.scrollWidth) || 0));
-    const iw = Math.ceil(window.innerWidth || 0);
+    const cw = Math.ceil((document.documentElement && document.documentElement.clientWidth) || 0);
+    const wiw = Math.ceil(window.innerWidth || 0);
+    const iw = (cw > 0 && wiw > 0) ? Math.min(cw, wiw) : (cw || wiw);
     return { scrollWidth: sw, innerWidth: iw, overflowPx: Math.max(0, sw - iw) };
   };
   const initialOverflow = measureOverflow();

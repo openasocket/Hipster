@@ -812,9 +812,12 @@ function buildLayoutAndTapTargetAuditScript(minTapTargetPx = DEFAULT_MIN_TAP_TAR
         Math.ceil((document.documentElement && document.documentElement.scrollWidth) || 0),
         Math.ceil((document.body && document.body.scrollWidth) || 0)
       );
-      const iw = Math.ceil(window.innerWidth || 0);
+      const cw = Math.ceil((document.documentElement && document.documentElement.clientWidth) || 0);
+      const wiw = Math.ceil(window.innerWidth || 0);
+      const iw = (cw > 0 && wiw > 0) ? Math.min(cw, wiw) : (cw || wiw);
       return { scrollWidth: sw, innerWidth: iw, overflowPx: Math.max(0, sw - iw) };
     };
+    const ih = Math.ceil((document.documentElement && document.documentElement.clientHeight) || 0) || Math.ceil(window.innerHeight || 0);
 
     const initialOverflow = measureOverflow();
     let maxOverflowPx = initialOverflow.overflowPx;
@@ -868,7 +871,7 @@ function buildLayoutAndTapTargetAuditScript(minTapTargetPx = DEFAULT_MIN_TAP_TAR
 
     undersized.sort((a, b) => Math.min(a.width, a.height) - Math.min(b.width, b.height));
     return {
-      viewport: { width: window.innerWidth, height: window.innerHeight },
+      viewport: { width: initialOverflow.innerWidth, height: ih },
       initialOverflowPx: initialOverflow.overflowPx,
       maxOverflowPx,
       tabDrawerOverflows: tabDrawerOverflows.slice(0, 6),
@@ -2046,14 +2049,14 @@ function createDefaultCellAnalyzers(options = {}) {
 
   if (keyboardFocusMotion) {
     hooks.push(async (ctx) => {
+      let scopeKey = null;
       if (keyboardAuditScope !== 'all' && ctx && ctx.cell) {
         const vpId = (ctx.cell.viewport && ctx.cell.viewport.id) || 'desktop';
         const isLive = Boolean(ctx.page || ctx.cdp);
-        const scopeKey = isLive ? `${vpId}:${ctx.cell.theme || 'light'}` : vpId;
+        scopeKey = isLive ? `${vpId}:${ctx.cell.theme || 'light'}` : vpId;
         if (seenKeyboardScopes.has(scopeKey)) {
           return null;
         }
-        seenKeyboardScopes.add(scopeKey);
       }
       const res = await runKeyboardFocusAndMotionAudit({
         ...analyzerOptions,
@@ -2062,6 +2065,9 @@ function createDefaultCellAnalyzers(options = {}) {
         html: ctx.html || '',
         env: ctx.env,
       });
+      if (scopeKey) {
+        seenKeyboardScopes.add(scopeKey);
+      }
       return { ...res, name: 'keyboardFocusMotion' };
     });
   }

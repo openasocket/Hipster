@@ -790,7 +790,7 @@ function fontComparisonKey(name) {
   return String(name || '').toLowerCase().replace(/[\s_-]+/g, '');
 }
 
-function normalizeLengthToken(raw) {
+function normalizeLengthToken(raw, options = {}) {
   if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
     const px = round(raw, 2);
     return { normalized: `${px}px`, px, unit: 'px' };
@@ -809,7 +809,15 @@ function normalizeLengthToken(raw) {
   if (unit === '%') {
     return { normalized: `${round(num, 2)}%`, px: null, unit: '%' };
   }
-  const px = unit === 'rem' || unit === 'em' ? round(num * 16, 2) : round(num, 2);
+  const rootBase = Number.isFinite(Number(options.rootFontSizePx)) && Number(options.rootFontSizePx) > 0
+    ? Number(options.rootFontSizePx)
+    : 16;
+  const emBase = Number.isFinite(Number(options.emFontSizePx)) && Number(options.emFontSizePx) > 0
+    ? Number(options.emFontSizePx)
+    : rootBase;
+  const px = unit === 'rem'
+    ? round(num * rootBase, 2)
+    : (unit === 'em' ? round(num * emBase, 2) : round(num, 2));
   return { normalized: `${px}px`, px, unit: 'px' };
 }
 
@@ -828,7 +836,7 @@ function unwrapTokenLeaf(val) {
   return { rawValue: val, typeHint: '' };
 }
 
-function ingestTokenEntry(bucket, categoryHint, rawName, rawVal, typeHint = '') {
+function ingestTokenEntry(bucket, categoryHint, rawName, rawVal, typeHint = '', lengthOpts = {}) {
   const { rawValue, typeHint: leafType } = unwrapTokenLeaf(rawVal);
   const type = String(typeHint || leafType || '').toLowerCase();
 
@@ -848,7 +856,7 @@ function ingestTokenEntry(bucket, categoryHint, rawName, rawVal, typeHint = '') 
     return Boolean(font);
   }
   if (categoryHint === 'spacing' || categoryHint === 'radii' || type === 'dimension' || type === 'spacing' || type === 'borderradius') {
-    const len = normalizeLengthToken(rawValue);
+    const len = normalizeLengthToken(rawValue, lengthOpts);
     if (!len) return false;
     const cat = categoryHint || classifyLengthCategory(rawName, type) || 'spacing';
     addToken(bucket, cat, rawName, { value: len.normalized, px: len.px, unit: len.unit });
@@ -863,7 +871,7 @@ function ingestTokenEntry(bucket, categoryHint, rawName, rawVal, typeHint = '') 
   }
   const lenCat = classifyLengthCategory(rawName, type);
   if (lenCat) {
-    const len = normalizeLengthToken(rawValue);
+    const len = normalizeLengthToken(rawValue, lengthOpts);
     if (len) {
       addToken(bucket, lenCat, rawName, { value: len.normalized, px: len.px, unit: len.unit });
       return true;
@@ -905,19 +913,89 @@ function ingestTokenGroup(bucket, categoryHint, obj, prefix = '', depth = 0) {
   }
 }
 
-function extractFigmaVariables(bucket, rawVars) {
+function indexFigmaVariables(rawVars, index = { byId: new Map(), byName: new Map() }) {
+  const entries = Array.isArray(rawVars)
+    ? rawVars.map((v, i) => [v && typeof v.id === 'string' ? v.id : `idx-${i}`, v])
+    : (isPlainObject(rawVars) ? Object.entries(rawVars) : []);
+
+  for (const [key, v] of entries) {
+    if (!isPlainObject(v)) continue;
+    const id = typeof v.id === 'string' && v.id.trim() ? v.id.trim() : String(key);
+    const entry = id === v.id ? v : { ...v, id };
+    if (!index.byId.has(id)) {
+      index.byId.set(id, entry);
+    }
+    if (typeof v.name === 'string' && v.name.trim() && !index.byName.has(v.name.trim())) {
+      index.byName.set(v.name.trim(), entry);
+    }
+  }
+  return index;
+}
+
+function pickFigmaVariableModeValue(variable, preferredMode = null) {
+  if (variable.value !== undefined) {
+    return { val: variable.value, modeId: preferredMode || null };
+  }
+  if (!isPlainObject(variable.valuesByMode)) {
+    return { val: undefined, modeId: preferredMode || null };
+  }
+  if (preferredMode && Object.prototype.hasOwnProperty.call(variable.valuesByMode, preferredMode)) {
+    return { val: variable.valuesByMode[preferredMode], modeId: preferredMode };
+  }
+  const modeEntries = Object.entries(variable.valuesByMode);
+  if (modeEntries.length === 0) {
+    return { val: undefined, modeId: preferredMode || null };
+  }
+  return { val: modeEntries[0][1], modeId: modeEntries[0][0] };
+}
+
+function resolveFigmaVariableValue(variable, index, preferredMode = null, visited = new Set(), maxHops = 16) {
+  if (!isPlainObject(variable)) return { value: undefined, resolvedType: '' };
+  const ownId = typeof variable.id === 'string' && variable.id.trim() ? variable.id.trim() : '';
+  const ownName = typeof variable.name === 'string' && variable.name.trim() ? variable.name.trim() : '';
+  const ownKey = ownId || ownName;
+  const ownType = String(variable.resolvedType || variable.type || '').toUpperCase();
+  if (ownKey && visited.has(ownKey)) {
+    return { value: undefined, resolvedType: ownType };
+  }
+  const { val, modeId } = pickFigmaVariableModeValue(variable, preferredMode);
+  if (val === undefined) return { value: undefined, resolvedType: ownType };
+
+  if (isPlainObject(val) && val.type === 'VARIABLE_ALIAS') {
+    const targetId = typeof val.id === 'string' ? val.id.trim() : '';
+    if (!targetId || visited.size >= maxHops) {
+      return { value: undefined, resolvedType: ownType };
+    }
+    if (visited.has(targetId) || (ownKey && targetId === ownKey)) {
+      return { value: undefined, resolvedType: ownType };
+    }
+    const target = (index && index.byId && index.byId.get(targetId)) || (index && index.byName && index.byName.get(targetId));
+    if (!target) {
+      return { value: undefined, resolvedType: ownType };
+    }
+    const nextVisited = new Set(visited);
+    if (ownKey) nextVisited.add(ownKey);
+    const resolved = resolveFigmaVariableValue(target, index, modeId, nextVisited, maxHops);
+    return {
+      value: resolved.value,
+      resolvedType: ownType || resolved.resolvedType,
+    };
+  }
+
+  return { value: val, resolvedType: ownType };
+}
+
+function extractFigmaVariables(bucket, rawVars, sharedIndex = null) {
+  const index = sharedIndex || indexFigmaVariables(rawVars);
   const list = Array.isArray(rawVars)
     ? rawVars
     : (isPlainObject(rawVars) ? Object.values(rawVars) : []);
 
   for (const v of list) {
     if (!isPlainObject(v) || typeof v.name !== 'string') continue;
-    const valuesByMode = isPlainObject(v.valuesByMode) ? Object.values(v.valuesByMode) : [];
-    const val = v.value !== undefined ? v.value : valuesByMode[0];
+    const { value: val, resolvedType } = resolveFigmaVariableValue(v, index);
     if (val === undefined) continue;
-    if (isPlainObject(val) && val.type === 'VARIABLE_ALIAS') continue;
 
-    const resolvedType = String(v.resolvedType || v.type || '').toUpperCase();
     if (resolvedType === 'COLOR') {
       ingestTokenEntry(bucket, 'colors', v.name, val, 'color');
     } else if (resolvedType === 'FLOAT') {
@@ -1050,11 +1128,19 @@ function extractFigmaTokens(figmaData) {
 
   const bucket = createEmptyTokenBucket();
 
+  const varIndex = { byId: new Map(), byName: new Map() };
   if (isPlainObject(figmaData.meta) && figmaData.meta.variables) {
-    extractFigmaVariables(bucket, figmaData.meta.variables);
+    indexFigmaVariables(figmaData.meta.variables, varIndex);
   }
   if (figmaData.variables) {
-    extractFigmaVariables(bucket, figmaData.variables);
+    indexFigmaVariables(figmaData.variables, varIndex);
+  }
+
+  if (isPlainObject(figmaData.meta) && figmaData.meta.variables) {
+    extractFigmaVariables(bucket, figmaData.meta.variables, varIndex);
+  }
+  if (figmaData.variables) {
+    extractFigmaVariables(bucket, figmaData.variables, varIndex);
   }
 
   if (isPlainObject(figmaData.document)) {
@@ -1074,23 +1160,326 @@ function extractFigmaTokens(figmaData) {
   return bucket;
 }
 
+function stripCssCommentsSimple(cssText) {
+  const src = String(cssText || '');
+  let out = '';
+  let i = 0;
+  let quote = '';
+  while (i < src.length) {
+    const ch = src[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < src.length) {
+        out += src[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = '';
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end === -1 ? src.length : end + 2;
+      out += ' ';
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function collectCssRuleBlocks(cssText) {
+  const clean = stripCssCommentsSimple(cssText);
+  const blocks = [];
+
+  function walk(text) {
+    let i = 0;
+    const n = text.length;
+    while (i < n) {
+      while (i < n && /[\s;]/.test(text[i])) i += 1;
+      if (i >= n) break;
+      const braceOpen = text.indexOf('{', i);
+      if (braceOpen === -1) break;
+      const selector = text.slice(i, braceOpen).trim();
+      let depth = 1;
+      let j = braceOpen + 1;
+      let quote = '';
+      while (j < n && depth > 0) {
+        const ch = text[j];
+        if (quote) {
+          if (ch === '\\') {
+            j += 2;
+            continue;
+          }
+          if (ch === quote) quote = '';
+        } else {
+          if (ch === '"' || ch === "'") quote = ch;
+          else if (ch === '{') depth += 1;
+          else if (ch === '}') depth -= 1;
+        }
+        j += 1;
+      }
+      const body = text.slice(braceOpen + 1, depth === 0 ? j - 1 : n);
+      if (selector.startsWith('@')) {
+        if (/^@(?:media|supports|layer|container|document)\b/i.test(selector)) {
+          walk(body);
+        }
+      } else if (selector) {
+        blocks.push({ selector, body });
+      }
+      i = j;
+    }
+  }
+
+  walk(clean);
+  return blocks;
+}
+
+function splitCssDeclarations(body) {
+  const decls = [];
+  let start = 0;
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = '';
+    } else {
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '(') depth += 1;
+      else if (ch === ')') depth = Math.max(0, depth - 1);
+      else if (depth === 0 && ch === ';') {
+        const part = body.slice(start, i).trim();
+        if (part) decls.push(part);
+        start = i + 1;
+      }
+    }
+  }
+  const tail = body.slice(start).trim();
+  if (tail) decls.push(tail);
+  return decls;
+}
+
+function parseFontSizePx(rawVal, basePx = 16) {
+  const s = String(rawVal || '').trim().toLowerCase();
+  if (!s) return null;
+  const m = /^(\d+(?:\.\d+)?|\.\d+)\s*(px|rem|em|%)$/.exec(s);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const unit = m[2];
+  if (unit === 'px') return num;
+  if (unit === '%') return (num / 100) * basePx;
+  return num * basePx;
+}
+
+function findMatchingParen(str, openIdx) {
+  let depth = 0;
+  let quote = '';
+  for (let i = openIdx; i < str.length; i += 1) {
+    const ch = str[i];
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = '';
+    } else {
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '(') depth += 1;
+      else if (ch === ')') {
+        depth -= 1;
+        if (depth === 0) return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function resolveCssVarExpression(rawVal, varMap, visiting = new Set(), depth = 0) {
+  const input = String(rawVal || '');
+  if (!input || depth > 16 || !/var\s*\(/i.test(input)) return input;
+
+  let out = '';
+  let i = 0;
+  while (i < input.length) {
+    const slice = input.slice(i);
+    const m = /^var\s*\(/i.exec(slice);
+    const prevCh = i > 0 ? input[i - 1] : '';
+    if (m && !/[A-Za-z0-9_-]/.test(prevCh)) {
+      const openParen = i + m[0].length - 1;
+      const closeParen = findMatchingParen(input, openParen);
+      if (closeParen === -1) {
+        out += input.slice(i);
+        break;
+      }
+      const inside = input.slice(openParen + 1, closeParen);
+      // Split at FIRST top-level comma
+      let commaIdx = -1;
+      let pDepth = 0;
+      let quote = '';
+      for (let k = 0; k < inside.length; k += 1) {
+        const ch = inside[k];
+        if (quote) {
+          if (ch === '\\') {
+            k += 1;
+            continue;
+          }
+          if (ch === quote) quote = '';
+        } else {
+          if (ch === '"' || ch === "'") quote = ch;
+          else if (ch === '(') pDepth += 1;
+          else if (ch === ')') pDepth = Math.max(0, pDepth - 1);
+          else if (pDepth === 0 && ch === ',') {
+            commaIdx = k;
+            break;
+          }
+        }
+      }
+
+      const varName = (commaIdx === -1 ? inside : inside.slice(0, commaIdx)).trim();
+      const fallbackRaw = commaIdx === -1 ? null : inside.slice(commaIdx + 1).trim();
+
+      let replacement = '';
+      const hasVar = varMap && typeof varMap.get === 'function' && /^--[A-Za-z0-9_-]+$/.test(varName) && varMap.has(varName);
+      if (hasVar && !visiting.has(varName)) {
+        const nextVisiting = new Set(visiting);
+        nextVisiting.add(varName);
+        const resolved = resolveCssVarExpression(varMap.get(varName), varMap, nextVisiting, depth + 1).trim();
+        if (resolved) {
+          replacement = resolved;
+        }
+      }
+      if (!replacement && fallbackRaw !== null) {
+        replacement = resolveCssVarExpression(fallbackRaw, varMap, visiting, depth + 1).trim();
+      }
+      out += replacement;
+      i = closeParen + 1;
+      continue;
+    }
+
+    out += input[i];
+    i += 1;
+  }
+
+  return out;
+}
+
 function extractCssTokens(cssText) {
   const bucket = createEmptyTokenBucket();
   const s = String(cssText || '');
+  const blocks = collectCssRuleBlocks(s);
 
-  const varRe = /--([A-Za-z0-9_-]+)\s*:\s*([^;}\n]+)/g;
-  let m;
-  while ((m = varRe.exec(s)) !== null) {
-    const rawName = m[1].trim();
-    const rawVal = m[2].trim();
-    ingestTokenEntry(bucket, '', rawName, rawVal);
+  const rootSelectorRe = /(?:^|,)\s*(?::root|html)\s*(?:,|$)/i;
+  let rootFontSizePx = 16;
+
+  // Pass 1: Determine :root / html base font size and collect raw custom properties
+  const rootVarMap = new Map();
+  const allVarMap = new Map();
+  const parsedBlocks = [];
+
+  for (const blk of blocks) {
+    const isRoot = rootSelectorRe.test(blk.selector);
+    const decls = splitCssDeclarations(blk.body);
+    const localVars = [];
+    let rawFontSize = null;
+    const fontFamilyVals = [];
+
+    for (const decl of decls) {
+      const colonIdx = decl.indexOf(':');
+      if (colonIdx === -1) continue;
+      const prop = decl.slice(0, colonIdx).trim();
+      const val = decl.slice(colonIdx + 1).trim();
+      if (prop.startsWith('--')) {
+        const name = prop.slice(2).trim();
+        if (!name) continue;
+        const fullKey = `--${name}`;
+        localVars.push({ name, fullKey, rawVal: val });
+        if (isRoot && !rootVarMap.has(fullKey)) rootVarMap.set(fullKey, val);
+        if (!allVarMap.has(fullKey)) allVarMap.set(fullKey, val);
+      } else if (/^font-size$/i.test(prop)) {
+        rawFontSize = val;
+      } else if (/^font-family$/i.test(prop)) {
+        fontFamilyVals.push(val);
+      }
+    }
+
+    if (isRoot && rawFontSize) {
+      const parsedRootPx = parseFontSizePx(rawFontSize, 16);
+      if (parsedRootPx !== null) rootFontSizePx = parsedRootPx;
+    }
+
+    parsedBlocks.push({ isRoot, localVars, rawFontSize, fontFamilyVals });
+  }
+
+  // Fallback for bare CSS custom properties outside rule blocks
+  if (parsedBlocks.length === 0) {
+    const clean = stripCssCommentsSimple(s);
+    const varRe = /--([A-Za-z0-9_-]+)\s*:\s*([^;}\n]+)/g;
+    let m;
+    const bareVars = [];
+    while ((m = varRe.exec(clean)) !== null) {
+      const name = m[1].trim();
+      const rawVal = m[2].trim();
+      const fullKey = `--${name}`;
+      if (!allVarMap.has(fullKey)) allVarMap.set(fullKey, rawVal);
+      bareVars.push({ name, fullKey, rawVal });
+    }
+    for (const item of bareVars) {
+      const resolved = resolveCssVarExpression(item.rawVal, allVarMap).trim();
+      if (resolved) {
+        ingestTokenEntry(bucket, '', item.name, resolved, '', { rootFontSizePx, emFontSizePx: rootFontSizePx });
+      }
+    }
+  }
+
+  const baseVarMap = new Map([...allVarMap.entries(), ...rootVarMap.entries()]);
+  const collectedFontFamilies = [];
+
+  // Pass 2: Resolve var() chains, color expressions, and rem/em scaling per block
+  for (const blk of parsedBlocks) {
+    const blockVarMap = new Map(baseVarMap);
+    for (const item of blk.localVars) {
+      if (!blk.isRoot) blockVarMap.set(item.fullKey, item.rawVal);
+    }
+
+    let emFontSizePx = rootFontSizePx;
+    if (blk.rawFontSize) {
+      const resolvedFs = resolveCssVarExpression(blk.rawFontSize, blockVarMap).trim();
+      const parsedEm = parseFontSizePx(resolvedFs, rootFontSizePx);
+      if (parsedEm !== null) emFontSizePx = parsedEm;
+    }
+
+    const lengthOpts = { rootFontSizePx, emFontSizePx };
+    for (const item of blk.localVars) {
+      const resolved = resolveCssVarExpression(item.rawVal, blockVarMap).trim();
+      if (resolved) {
+        ingestTokenEntry(bucket, '', item.name, resolved, '', lengthOpts);
+      }
+    }
+
+    for (const ffRaw of blk.fontFamilyVals) {
+      const resolvedFf = resolveCssVarExpression(ffRaw, blockVarMap).trim();
+      if (resolvedFf) collectedFontFamilies.push(resolvedFf);
+    }
   }
 
   if (bucket.fonts.size === 0) {
-    const ffRe = /font-family\s*:\s*([^;}\n]+)/gi;
     let idx = 0;
-    while ((m = ffRe.exec(s)) !== null) {
-      const font = normalizeFontToken(m[1]);
+    for (const ffVal of collectedFontFamilies) {
+      const font = normalizeFontToken(ffVal);
       if (font) {
         idx += 1;
         addToken(bucket, 'fonts', idx === 1 ? 'body' : `font-${idx}`, {
@@ -1718,6 +2107,9 @@ module.exports = {
   extractLocalTokens,
   extractCssTokens,
   extractBrandKitTokens,
+  resolveCssVarExpression,
+  normalizeColorToken,
+  normalizeLengthToken,
   diffTokens,
   runTokenParityDiff,
   fitResultWithinBudget,

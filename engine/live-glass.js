@@ -555,6 +555,16 @@ function summarizeLiveAuditResult(auditRes) {
   };
 }
 
+function isFatalSecurityError(err) {
+  return Boolean(
+    err &&
+      (err.isSecurityError ||
+        err.code === 'ESYMLINK' ||
+        err.code === 'PATH_ESCAPE' ||
+        err.code === 'INVALID_CELL_ID')
+  );
+}
+
 async function runPlaywrightMatrix({
   pw,
   cells,
@@ -599,8 +609,9 @@ async function runPlaywrightMatrix({
         contextOptions.userAgent = cell.viewport.userAgent;
       }
 
-      const context = await browser.newContext(contextOptions);
+      let context = null;
       try {
+        context = await browser.newContext(contextOptions);
         const page = await context.newPage();
         page.on('pageerror', (err) => {
           consoleErrors.push(scrubString((err && err.message) || String(err), 180));
@@ -644,33 +655,45 @@ async function runPlaywrightMatrix({
 
         for (const analyzer of Array.isArray(cellAnalyzers) ? cellAnalyzers : []) {
           if (typeof analyzer === 'function') {
-            const out = await analyzer({
-              driver: 'playwright',
-              page,
-              cell,
-              html,
-              liveAudit: rawAudit,
-              screenshotPath: shotAbs,
-              domPath: domAbs,
-              runDir,
-              runRelDir,
-              artifactRoot,
-              stopDir,
-              env,
-            });
-            if (isPlainObject(out) && out.name) {
-              analyzerResults[out.name] = out;
+            try {
+              const out = await analyzer({
+                driver: 'playwright',
+                page,
+                cell,
+                html,
+                liveAudit: rawAudit,
+                screenshotPath: shotAbs,
+                domPath: domAbs,
+                runDir,
+                runRelDir,
+                artifactRoot,
+                stopDir,
+                env,
+              });
+              if (isPlainObject(out) && out.name) {
+                analyzerResults[out.name] = out;
+              }
+            } catch (err) {
+              if (isFatalSecurityError(err)) throw err;
+              cellErrors.push({
+                kind: 'analyzer-error',
+                line: 1,
+                message: scrubString((err && err.message) || String(err), 180),
+              });
             }
           }
         }
       } catch (err) {
+        if (isFatalSecurityError(err)) throw err;
         cellErrors.push({
           kind: 'cell-execution-error',
           line: 1,
           message: scrubString((err && err.message) || String(err), 180),
         });
       } finally {
-        try { await context.close(); } catch {}
+        if (context) {
+          try { await context.close(); } catch {}
+        }
       }
 
       const pass = cellErrors.length === 0 && auditSummary.pass;
@@ -1043,26 +1066,36 @@ async function runCdpMatrix({
 
         for (const analyzer of Array.isArray(cellAnalyzers) ? cellAnalyzers : []) {
           if (typeof analyzer === 'function') {
-            const out = await analyzer({
-              driver: 'headless-chrome-cdp',
-              cdp,
-              cell,
-              html,
-              liveAudit: rawAudit,
-              screenshotPath: shotAbs,
-              domPath: domAbs,
-              runDir,
-              runRelDir,
-              artifactRoot,
-              stopDir,
-              env,
-            });
-            if (isPlainObject(out) && out.name) {
-              analyzerResults[out.name] = out;
+            try {
+              const out = await analyzer({
+                driver: 'headless-chrome-cdp',
+                cdp,
+                cell,
+                html,
+                liveAudit: rawAudit,
+                screenshotPath: shotAbs,
+                domPath: domAbs,
+                runDir,
+                runRelDir,
+                artifactRoot,
+                stopDir,
+                env,
+              });
+              if (isPlainObject(out) && out.name) {
+                analyzerResults[out.name] = out;
+              }
+            } catch (err) {
+              if (isFatalSecurityError(err)) throw err;
+              cellErrors.push({
+                kind: 'analyzer-error',
+                line: 1,
+                message: scrubString((err && err.message) || String(err), 180),
+              });
             }
           }
         }
       } catch (err) {
+        if (isFatalSecurityError(err)) throw err;
         cellErrors.push({
           kind: 'cell-execution-error',
           line: 1,
@@ -1159,6 +1192,7 @@ async function runStaticMatrix({
               analyzerResults[out.name] = out;
             }
           } catch (err) {
+            if (isFatalSecurityError(err)) throw err;
             cellErrors.push({
               kind: 'analyzer-error',
               line: 1,
