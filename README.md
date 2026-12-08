@@ -312,7 +312,7 @@ node scripts/install-all.js --antigravity-mode=skills   # default 1x skills mode
 node scripts/install-all.js --antigravity-agents        # 4x custom-agents mode
 # also provision a local Chrome binary via @puppeteer/browsers if Chrome is not installed:
 node scripts/install-all.js --install-browser
-# configure standalone SlopTimize (`st`) and RustyGraphify graph-navigation tooling modes (`auto` | `enabled` | `disabled`):
+# configure standalone SlopTimize (`st`) and CrewGraph (`crew-graph`) graph-navigation tooling modes (`auto` | `enabled` | `disabled`):
 node scripts/install-all.js --sloptimize=auto --graph-nav=auto
 # opt out cleanly from SlopTimize or graph navigation (also respects CREW_SLOPTIMIZE_MODE / CREW_GRAPH_NAVIGATION_MODE / ST_DISABLED=1):
 node scripts/install-all.js --no-sloptimize --no-graph-nav
@@ -324,12 +324,12 @@ Key environment variables respected across the installer and runtime hooks: `CLA
 
 **Optional Local Verification Tools (`scripts/install-tools.js`) & Read-Only Figma Connector (`mcp/figma-readonly.template.json`):**
 
-Hipster never auto-installs system binaries from hooks or `engine/`. Inspect or opt in to optional local CLI tools (`playwright`, `axe-core`, `lighthouse`, `svgo`, `odiff`, `vhs`, `asciinema`, `poppler`, `libreoffice`) with `shell: false` and scrubbed child environments, and validate the zero-secret Figma read-only MCP template:
+Hipster never auto-installs system binaries from hooks or `engine/`. Inspect or opt in to optional local CLI tools (`crew-graph` via SHA-256-verified releases from `https://github.com/openasocket/crew-graph` with `cargo` fallback, plus `playwright`, `axe-core`, `lighthouse`, `svgo`, `odiff`, `vhs`, `asciinema`, `poppler`, `libreoffice`) with `shell: false` and scrubbed child environments, and validate the zero-secret Figma read-only MCP template:
 
 ```bash
 npm run tools:check
 node scripts/install-tools.js --dry-run
-node scripts/install-tools.js --category browser-a11y,visual-svg,cli-proof,docs-visual
+node scripts/install-tools.js --category graph,browser-a11y,visual-svg,cli-proof,docs-visual
 node engine/figma-parity.js --validate-template mcp/figma-readonly.template.json --json
 ```
 

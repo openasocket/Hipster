@@ -55,7 +55,7 @@ const GENERIC_CSS_FONTS = new Set([
 ]);
 
 const SKIP_WALK_DIRS = new Set([
-  '.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.worktrees', '.ai-audit', '.sloptimize', 'rustygraphify-out',
+  '.git', 'node_modules', 'dist', 'build', 'coverage', '.next', '.worktrees', '.ai-audit', '.sloptimize', '.crew', '.propellerhead-graph', 'rustygraphify-out',
 ]);
 
 // ---------------------------------------------------------------------------

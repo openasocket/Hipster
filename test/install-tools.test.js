@@ -2,9 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -16,7 +18,14 @@ const {
   PACKAGE_MANAGER_BINARIES,
   VALID_CATEGORIES,
   SCRUBBED_ENV_KEYS,
+  CREW_GRAPH_RELEASE_BASE_URL,
+  CREW_GRAPH_RELEASE_TARGETS,
   scrubChildEnv,
+  getCrewGraphReleaseAsset,
+  parseSha256Sums,
+  verifyBinarySha256,
+  extractBinaryFromTarGz,
+  installCrewGraphFromRelease,
   resolveInstallCommand,
   resolveWindowsSafeInvocation,
   buildInstallPlan,
@@ -24,11 +33,12 @@ const {
 } = require('../scripts/install-tools');
 
 const CATEGORY_EXPECTED_TOOLS = Object.freeze({
+  graph: ['crew-graph'],
   'browser-a11y': ['playwright', 'axe-core', 'lighthouse'],
   'visual-svg': ['svgo', 'odiff'],
   'cli-proof': ['vhs', 'asciinema'],
   'docs-visual': ['poppler', 'libreoffice'],
-  all: ['playwright', 'axe-core', 'lighthouse', 'svgo', 'odiff', 'vhs', 'asciinema', 'poppler', 'libreoffice'],
+  all: ['crew-graph', 'playwright', 'axe-core', 'lighthouse', 'svgo', 'odiff', 'vhs', 'asciinema', 'poppler', 'libreoffice'],
 });
 
 const DANGEROUS_ENV_KEYS = Object.freeze([
@@ -50,7 +60,7 @@ function makeTmpDir(prefix = 'hp-install-tools-') {
 
 function createSentinelShims(binDir, markerFile) {
   const isWin = process.platform === 'win32';
-  const names = ['npm', 'brew', 'apt-get', 'dnf', 'pacman', 'snap', 'sudo', 'winget', 'scoop', 'choco'];
+  const names = ['cargo', 'npm', 'brew', 'apt-get', 'dnf', 'pacman', 'snap', 'sudo', 'winget', 'scoop', 'choco'];
   for (const name of names) {
     if (isWin) {
       const cmdPath = path.join(binDir, `${name}.cmd`);
@@ -82,49 +92,62 @@ function runInstallToolsCli(args, env) {
 }
 
 test('unit: --dry-run buildInstallPlan & executeInstallPlan across darwin|linux|win32 and all categories never spawn installers', () => {
+  const tmpSolo = makeTmpDir('hp-install-solo-');
+  const soloEnv = {
+    HOME: tmpSolo,
+    USERPROFILE: tmpSolo,
+    CREW_CONFIG_DIR: path.join(tmpSolo, '.config', 'crew'),
+    PATH: '',
+  };
   const mockedManagersByPlatform = {
-    darwin: { brew: '/opt/homebrew/bin/brew', npm: '/usr/local/bin/npm' },
-    linux: { brew: '/usr/local/bin/brew', apt: '/usr/bin/apt-get', sudo: '/usr/bin/sudo', npm: '/usr/bin/npm' },
+    darwin: { cargo: '/usr/local/bin/cargo', brew: '/opt/homebrew/bin/brew', npm: '/usr/local/bin/npm' },
+    linux: { cargo: '/usr/local/bin/cargo', brew: '/opt/homebrew/bin/brew', apt: '/usr/bin/apt-get', sudo: '/usr/bin/sudo', npm: '/usr/bin/npm' },
     win32: {
+      cargo: ['C:', 'cargo', 'bin', 'cargo.exe'].join('\\'),
       winget: 'C:\\Windows\\System32\\winget.exe',
       scoop: 'C:\\scoop\\shims\\scoop.cmd',
       npm: 'C:\\nodejs\\npm.cmd',
     },
   };
 
-  for (const platform of ['darwin', 'linux', 'win32']) {
-    for (const [category, expectedTools] of Object.entries(CATEGORY_EXPECTED_TOOLS)) {
-      let spawnCount = 0;
-      const spawnFn = () => {
-        spawnCount += 1;
-        return { status: 0 };
-      };
+  try {
+    for (const platform of ['darwin', 'linux', 'win32']) {
+      for (const [category, expectedTools] of Object.entries(CATEGORY_EXPECTED_TOOLS)) {
+        let spawnCount = 0;
+        const spawnFn = () => {
+          spawnCount += 1;
+          return { status: 0 };
+        };
 
-      const plan = buildInstallPlan({
-        platform,
-        categories: [category],
-        managers: mockedManagersByPlatform[platform],
-        skipDetectInstalled: true,
-        isRoot: false,
-      });
+        const plan = buildInstallPlan({
+          platform,
+          categories: [category],
+          managers: mockedManagersByPlatform[platform],
+          env: soloEnv,
+          skipDetectInstalled: true,
+          isRoot: false,
+        });
 
       assert.strictEqual(plan.platform, platform);
       assert.strictEqual(plan.totalSelected, expectedTools.length);
       assert.deepStrictEqual(plan.items.map((item) => item.id), expectedTools);
 
-      const report = executeInstallPlan(plan, { dryRun: true, spawnFn });
-      assert.strictEqual(spawnCount, 0, `${platform}/${category} dry-run must never call spawnFn`);
-      assert.strictEqual(report.dryRun, true);
-      assert.strictEqual(report.summary.installed, 0);
-      assert.strictEqual(report.summary.failed, 0);
-      assert.strictEqual(report.summary.wouldInstall, expectedTools.length);
+        const report = executeInstallPlan(plan, { dryRun: true, env: soloEnv, spawnFn });
+        assert.strictEqual(spawnCount, 0, `${platform}/${category} dry-run must never call spawnFn`);
+        assert.strictEqual(report.dryRun, true);
+        assert.strictEqual(report.summary.installed, 0);
+        assert.strictEqual(report.summary.failed, 0);
+        assert.strictEqual(report.summary.wouldInstall, expectedTools.length);
 
-      for (const rec of report.results) {
-        assert.strictEqual(rec.status, 'would-install');
-        assert.strictEqual(rec.ok, true);
-        assert.ok(Array.isArray(rec.args) && rec.args.length > 0, `${platform}/${rec.id} must use argv array`);
+        for (const rec of report.results) {
+          assert.strictEqual(rec.status, 'would-install');
+          assert.strictEqual(rec.ok, true);
+          assert.ok(Array.isArray(rec.args) && rec.args.length > 0, `${platform}/${rec.id} must use argv array`);
+        }
       }
     }
+  } finally {
+    fs.rmSync(tmpSolo, { recursive: true, force: true });
   }
 });
 
@@ -142,6 +165,7 @@ test('CLI: --check --json and --dry-run --json across darwin|linux|win32 never i
       PATH: fakeBin,
       HOME: fakeHome,
       USERPROFILE: fakeHome,
+      CREW_CONFIG_DIR: path.join(fakeHome, '.config', 'crew'),
       PATHEXT: process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD',
       SystemRoot: process.env.SystemRoot || '',
     };
@@ -152,7 +176,7 @@ test('CLI: --check --json and --dry-run --json across darwin|linux|win32 never i
       const checkJson = JSON.parse(checkRes.stdout);
       assert.strictEqual(checkJson.platform, platform);
       assert.strictEqual(checkJson.dryRun, true);
-      assert.strictEqual(checkJson.summary.total, 9);
+      assert.strictEqual(checkJson.summary.total, 10);
       assert.strictEqual(checkJson.summary.installed, 0);
       assert.strictEqual(checkJson.summary.failed, 0);
 
@@ -404,6 +428,184 @@ test('--no-sudo skips Linux root managers and unknown tool/category/platform/fla
 
     const unknownFlagRes = runInstallToolsCli(['--definitely-not-a-flag'], isolatedEnv);
     assert.strictEqual(unknownFlagRes.status, 2);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+function buildTarGzFixture(entryName, payloadBuf, typeChar = '0') {
+  const header = Buffer.alloc(512, 0);
+  Buffer.from(entryName, 'utf8').copy(header, 0, 0, 100);
+  Buffer.from('0000755\0', 'ascii').copy(header, 100);
+  Buffer.from('0000000\0', 'ascii').copy(header, 108);
+  Buffer.from('0000000\0', 'ascii').copy(header, 116);
+  Buffer.from(`${payloadBuf.length.toString(8).padStart(11, '0')}\0`, 'ascii').copy(header, 124);
+  Buffer.from('00000000000\0', 'ascii').copy(header, 136);
+  header.fill(0x20, 148, 156);
+  header[156] = typeChar.charCodeAt(0);
+  Buffer.from('ustar\0', 'ascii').copy(header, 257);
+  Buffer.from('00', 'ascii').copy(header, 263);
+
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) sum += header[i];
+  Buffer.from(`${sum.toString(8).padStart(6, '0')}\0 `, 'ascii').copy(header, 148);
+
+  const padLen = (512 - (payloadBuf.length % 512)) % 512;
+  const tarBuf = Buffer.concat([header, payloadBuf, Buffer.alloc(padLen, 0), Buffer.alloc(1024, 0)]);
+  return zlib.gzipSync(tarBuf);
+}
+
+test('crew-graph solo install: SHA-256 release targets, cargo fallback, archive extraction guards, and enclave refusal', async () => {
+  const expectedTargets = [
+    ['darwin', 'arm64', 'crew-graph-aarch64-apple-darwin.tar.gz', 'crew-graph'],
+    ['darwin', 'x64', 'crew-graph-x86_64-apple-darwin.tar.gz', 'crew-graph'],
+    ['linux', 'x64', 'crew-graph-x86_64-unknown-linux-gnu.tar.gz', 'crew-graph'],
+    ['linux', 'arm64', 'crew-graph-aarch64-unknown-linux-gnu.tar.gz', 'crew-graph'],
+    ['win32', 'x64', 'crew-graph-x86_64-pc-windows-msvc.zip', 'crew-graph.exe'],
+  ];
+  assert.strictEqual(Object.keys(CREW_GRAPH_RELEASE_TARGETS).length, 5);
+  for (const [plat, arch, assetName, binName] of expectedTargets) {
+    const asset = getCrewGraphReleaseAsset(plat, arch);
+    assert.ok(asset, `Expected asset for ${plat}/${arch}`);
+    assert.strictEqual(asset.assetName, assetName);
+    assert.strictEqual(asset.binaryName, binName);
+    assert.strictEqual(asset.downloadUrl, `${CREW_GRAPH_RELEASE_BASE_URL}/${assetName}`);
+    assert.strictEqual(asset.checksumsUrl, `${CREW_GRAPH_RELEASE_BASE_URL}/SHA256SUMS.txt`);
+  }
+
+  const cargoCmd = resolveInstallCommand('crew-graph', {
+    platform: 'darwin',
+    arch: 'arm64',
+    fromSource: true,
+    managers: { cargo: '/usr/local/bin/cargo' },
+  });
+  assert.strictEqual(cargoCmd.manager, 'cargo');
+  assert.deepStrictEqual(cargoCmd.args, [
+    'install',
+    '--git',
+    'https://github.com/openasocket/crew-graph.git',
+    '--locked',
+    'crew-graph',
+  ]);
+
+  const tmpRoot = makeTmpDir('hp-cg-release-');
+  try {
+    const binPayload = Buffer.from('#!/bin/sh\necho crew-graph-ok\n', 'utf8');
+    const tgzBuf = buildTarGzFixture('crew-graph', binPayload, '0');
+    const digest = crypto.createHash('sha256').update(tgzBuf).digest('hex');
+    const asset = getCrewGraphReleaseAsset('darwin', 'arm64');
+    const sumsText = `${digest}  ${asset.assetName}\n`;
+
+    assert.strictEqual(parseSha256Sums(sumsText, asset.assetName), digest);
+    assert.strictEqual(verifyBinarySha256(tgzBuf, sumsText, asset.assetName), digest);
+
+    const installed = await installCrewGraphFromRelease({
+      platform: 'darwin',
+      arch: 'arm64',
+      env: { HOME: tmpRoot, USERPROFILE: tmpRoot },
+      fetchBufferFn: async (url) => {
+        if (url.endsWith('SHA256SUMS.txt')) return Buffer.from(sumsText, 'utf8');
+        if (url.endsWith(asset.assetName)) return tgzBuf;
+        throw new Error(`Unexpected URL: ${url}`);
+      },
+    });
+    assert.strictEqual(installed.ok, true);
+    assert.strictEqual(installed.sha256, digest);
+    const destPath = path.join(tmpRoot, '.local', 'bin', 'crew-graph');
+    assert.strictEqual(installed.installedPath, destPath);
+    assert.strictEqual(fs.readFileSync(destPath, 'utf8'), binPayload.toString('utf8'));
+
+    await assert.rejects(
+      () => installCrewGraphFromRelease({
+        platform: 'darwin',
+        arch: 'arm64',
+        env: { HOME: tmpRoot, USERPROFILE: tmpRoot },
+        fetchBufferFn: async (url) => {
+          if (url.endsWith('SHA256SUMS.txt')) return Buffer.from(`${'0'.repeat(64)}  ${asset.assetName}\n`, 'utf8');
+          return tgzBuf;
+        },
+      }),
+      /SHA-256 mismatch/
+    );
+
+    await assert.rejects(
+      () => installCrewGraphFromRelease({
+        platform: 'darwin',
+        arch: 'arm64',
+        env: { HOME: tmpRoot, CREW_ENCLAVE: '1' },
+      }),
+      /CREW_ENCLAVE=1/
+    );
+
+    const evilTraversalTgz = buildTarGzFixture('../crew-graph', binPayload, '0');
+    assert.throws(() => extractBinaryFromTarGz(evilTraversalTgz, 'crew-graph'), /path-traversal/);
+    const evilSymlinkTgz = buildTarGzFixture('crew-graph', binPayload, '2');
+    assert.throws(() => extractBinaryFromTarGz(evilSymlinkTgz, 'crew-graph'), /non-regular/);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('crew-graph defers cleanly to crew-flashmob when $CREW_CONFIG_DIR/graph-owner.json sets owner="crew-flashmob"', () => {
+  const tmpRoot = makeTmpDir('hp-cg-defer-');
+  try {
+    const fakeHome = path.join(tmpRoot, 'home');
+    const crewDir = path.join(tmpRoot, 'crew');
+    const binDir = path.join(tmpRoot, 'bin');
+    fs.mkdirSync(fakeHome, { recursive: true });
+    fs.mkdirSync(crewDir, { recursive: true });
+    fs.mkdirSync(binDir, { recursive: true });
+
+    fs.writeFileSync(
+      path.join(crewDir, 'graph-owner.json'),
+      JSON.stringify({ schemaVersion: 1, owner: 'crew-flashmob', version: '0.5.0' }),
+      'utf8'
+    );
+
+    const env = {
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      CREW_CONFIG_DIR: crewDir,
+      PATH: binDir,
+    };
+
+    const plan = buildInstallPlan({
+      platform: 'darwin',
+      arch: 'arm64',
+      tools: ['crew-graph'],
+      env,
+      includeDefaultDirs: false,
+      skipDetectInstalled: true,
+    });
+    assert.strictEqual(plan.ownedByFlashmob, true);
+    assert.strictEqual(plan.graphOwner, 'crew-flashmob');
+    assert.strictEqual(plan.managedByFlashmob, 1);
+    assert.strictEqual(plan.items[0].action, 'managed-by-flashmob');
+    assert.strictEqual(plan.items[0].managedBy, 'crew-flashmob');
+    assert.strictEqual(plan.items[0].binary, null);
+
+    let spawnCount = 0;
+    const report = executeInstallPlan(plan, {
+      dryRun: false,
+      env,
+      spawnFn: () => {
+        spawnCount += 1;
+        return { status: 0 };
+      },
+    });
+    assert.strictEqual(spawnCount, 0, 'delegated crew-graph must never spawn installer');
+    assert.strictEqual(report.summary.delegatedToFlashmob, 1);
+    assert.strictEqual(report.summary.failed, 0);
+    assert.strictEqual(report.results[0].status, 'delegated-to-flashmob');
+    assert.strictEqual(report.results[0].ok, true);
+
+    const cliRes = runInstallToolsCli(['--check', '--tools', 'crew-graph', '--json'], env);
+    assert.strictEqual(cliRes.status, 0, `CLI check failed: ${cliRes.stderr}`);
+    const cliJson = JSON.parse(cliRes.stdout);
+    assert.strictEqual(cliJson.ownedByFlashmob, true);
+    assert.strictEqual(cliJson.summary.delegatedToFlashmob, 1);
+    assert.strictEqual(cliJson.results[0].status, 'delegated-to-flashmob');
+    assert.strictEqual(cliJson.results[0].managedBy, 'crew-flashmob');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

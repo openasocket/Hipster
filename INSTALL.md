@@ -30,8 +30,8 @@ node scripts/install-all.js --dry-run
 | `--antigravity-agents` | Alias for `--antigravity-mode=agents` |
 | `--sloptimize` / `--sloptimize=<auto\|enabled\|disabled>` | Enable or configure SlopTimize (`st`) command prefixing (default: `auto`) |
 | `--no-sloptimize` | Disable SlopTimize (`st`) command prefixing |
-| `--graph-nav` / `--graph-nav=<auto\|enabled\|disabled>` | Enable or configure RustyGraphify graph navigation (default: `auto`) |
-| `--no-graph-nav` | Disable RustyGraphify graph navigation |
+| `--graph-nav` / `--graph-nav=<auto\|enabled\|disabled>` | Enable or configure CrewGraph (`crew-graph`) graph navigation (default: `auto`) |
+| `--no-graph-nav` | Disable CrewGraph (`crew-graph`) graph navigation |
 | `--install-browser` | Provision headless Chrome via `@puppeteer/browsers` when Chrome/Chromium is missing |
 | `--pull` / `--no-pull` | `--no-pull` is the default (skips `git pull`); `--pull` opts in to `safeAutoPull` (`git pull --ff-only origin main --tags` only when on a clean `main` branch with an `origin` remote, failing closed otherwise) |
 | `--json` | Emit a machine-readable JSON sync report |
@@ -64,12 +64,12 @@ Hipster NEVER auto-installs system binaries from hooks or `engine/`. Use the opt
 
 ```bash
 node scripts/install-tools.js --check                                              # alias: npm run tools:check
-node scripts/install-tools.js --dry-run --category browser-a11y,visual-svg,cli-proof,docs-visual
-node scripts/install-tools.js --category browser-a11y,visual-svg,cli-proof,docs-visual
+node scripts/install-tools.js --dry-run --category graph,browser-a11y,visual-svg,cli-proof,docs-visual
+node scripts/install-tools.js --category graph,browser-a11y,visual-svg,cli-proof,docs-visual
 ```
 
-- **Flags:** `--check` / `--list`, `--dry-run`, `--category <browser-a11y|visual-svg|cli-proof|docs-visual|all>`, `--tools <id[,id...]>`, `--platform <darwin|linux|win32>`, `--no-sudo`, `--fail-fast`, `--json`.
-- **Supported tools (9):** `playwright`, `axe-core`, `lighthouse` (`browser-a11y`); `svgo`, `odiff` (`visual-svg`); `vhs`, `asciinema` (`cli-proof`); `poppler` (`pdftoppm`), `libreoffice` (`soffice`) (`docs-visual`).
+- **Flags:** `--check` / `--list`, `--dry-run`, `--category <graph|browser-a11y|visual-svg|cli-proof|docs-visual|all>`, `--tools <id[,id...]>`, `--platform <darwin|linux|win32>`, `--arch <arm64|x64>`, `--from-source`, `--no-sudo`, `--fail-fast`, `--json`.
+- **Supported tools (10):** `crew-graph` (`graph`, SHA-256 verified release from `https://github.com/openasocket/crew-graph` with Cargo fallback; defers to `crew-flashmob` when `$CREW_CONFIG_DIR/graph-owner.json` sets `owner: "crew-flashmob"`), `playwright`, `axe-core`, `lighthouse` (`browser-a11y`), `svgo`, `odiff` (`visual-svg`), `vhs`, `asciinema` (`cli-proof`), `poppler` (`pdftoppm`), `libreoffice` (`soffice`) (`docs-visual`).
 - **Security invariants:** executes structured package-manager argument arrays with `shell: false`, strips loader/injection env vars (`NODE_OPTIONS`, `LD_PRELOAD`, `DYLD_*`, `BASH_ENV`, etc.), and contains zero `curl | sh` or `wget | sh` remote installers.
 
 ## On-Demand Verification Engines, Datasets, Figma Connector & `crew-persona.json` `tooling`
@@ -96,7 +96,7 @@ Every `engine/*.js` CLI stays off the standby prompt path and emits bounded `--j
 | `CREW_CONFIG_DIR` | Override shared Crew Universe registry, memory, datasets, and session-state root |
 | `CREW_ANTIGRAVITY_MODE` | Override Antigravity install mode (`skills` default `1x`, or `agents` `4x`) |
 | `CREW_SLOPTIMIZE_MODE` | Override SlopTimize (`st`) tooling mode (`auto` \| `enabled` \| `disabled`) |
-| `CREW_GRAPH_NAVIGATION_MODE` | Override RustyGraphify graph-navigation mode (`auto` \| `enabled` \| `disabled`) |
+| `CREW_GRAPH_NAVIGATION_MODE` | Override CrewGraph (`crew-graph`) graph-navigation mode (`auto` \| `enabled` \| `disabled`) |
 | `CREW_ENCLAVE` | Set to `1` to enforce offline/enclave mode (blocks external `crew` tool invocations and `enclaveAllowed: false` MCP templates such as Figma) |
 | `FIGMA_ACCESS_TOKEN` | Personal access token read via environment substitution (`${FIGMA_ACCESS_TOKEN}`) for [`mcp/figma-readonly.template.json`](mcp/figma-readonly.template.json) (never committed to git) |
 | `ST_DISABLED` | Set to `1` to opt out of SlopTimize (`st`) command prefixing |

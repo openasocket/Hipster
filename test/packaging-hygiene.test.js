@@ -56,6 +56,8 @@ test('package.json files allowlist and npm pack --dry-run --json enforce packagi
     assert.ok(packed !== '.hipster.json', 'npm pack must omit .hipster.json');
     assert.ok(packed !== '.neckbeard.json', 'npm pack must omit .neckbeard.json');
     assert.ok(packed !== 'CLAUDE.md', 'npm pack must omit CLAUDE.md');
+    assert.ok(packed !== '.crew/graph.json', 'npm pack must omit .crew/graph.json');
+    assert.ok(!packed.startsWith('.propellerhead-graph/'), `npm pack must omit .propellerhead-graph/: ${packed}`);
     assert.ok(!packed.startsWith('rustygraphify-out/'), `npm pack must omit rustygraphify-out/: ${packed}`);
     assert.ok(!packed.startsWith('.crew/flashmob/'), `npm pack must omit .crew/flashmob/: ${packed}`);
     assert.ok(!packed.startsWith('.local/'), `npm pack must omit .local/: ${packed}`);

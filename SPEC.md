@@ -77,7 +77,7 @@ Hipster/
 │   ├── session-start.js             # Injects Hipster rules + .hipster.json design invariants + Crew peer summary
 │   ├── stop.js                      # Stop hook: verifies live-glass check ran after UI file edits
 │   ├── subagent-start.js            # Injects compact UX/DX invariants into spawned child subagents
-│   └── tooling.js                   # Tri-state SlopTimize (st) & RustyGraphify / st graph policy resolver
+│   └── tooling.js                   # Tri-state SlopTimize (st) & CrewGraph (crew-graph) / ownership policy resolver
 ├── scripts/
 │   ├── antigravity-mode.js          # Antigravity 1x vs 4x agent mode switcher
 │   ├── build-assets.py              # Regenerates logos, badges, seals, favicons & iconsets
@@ -93,7 +93,7 @@ Hipster/
     ├── chrome-keychain.test.js      # Headless Chrome & keychain-safe tooling detection tests
     ├── cursor.test.js               # Cursor plugin, rule, hook adapter & sync tests
     ├── diagram.test.js              # SVG diagram geometry, text-fit budget & legacy importer tests
-    ├── graph-navigation.test.js     # Tri-state SlopTimize & RustyGraphify / st graph policy tests
+    ├── graph-navigation.test.js     # Tri-state SlopTimize, CrewGraph & CrewFlashMob ownership handoff tests
     ├── hardening.test.js            # Multi-view de-obfuscation, path containment & guard bypass hardening tests
     ├── hooks.test.js                # Unit tests for inline <script> syntax guard, .hipster.json censorship, Crew interop
     ├── installer-targets.test.js    # Cross-harness installer target path & manifest tests

@@ -15,6 +15,10 @@ const {
 } = require('../scripts/install-all');
 const {
   hipsterConfigPath,
+  readGraphOwner,
+  summarizeCodeGraph,
+  inspectLocalCodeGraph,
+  resolveGraphOwnership,
   resolveRuntimeToolingPolicy,
   formatShellCommand,
   formatRuntimeToolingLine,
@@ -220,8 +224,11 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
     'sloptimize.md',
     '$CREW_SLOPTIMIZE_PROMPT',
     'executiveModel.sloptimizePromptPath',
-    'command -v st rustygraphify',
-    'test -f rustygraphify-out/graph.json',
+    'command -v st crew-graph',
+    'test -f .crew/graph.json',
+    '--owner hipster --respect-owner',
+    'crew-flashmob graph refresh',
+    '$CREW_CONFIG_DIR/graph-owner.json',
     'st graph stats',
     'graph-navigation.md',
     '$CREW_GRAPH_NAVIGATION_PROMPT',
@@ -296,9 +303,9 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
     assert.strictEqual(absentPolicy.graphNavigation.promptPath, null);
     assert.strictEqual(formatShellCommand('npm test', absentPolicy), 'npm test');
 
-    // 2. st on PATH, no graph artifact -> st active, graph still inactive.
+    // 2. st and crew-graph on PATH, no graph artifact -> st active, graph still inactive.
     makeFakeExec(binDir, 'st');
-    makeFakeExec(binDir, 'rustygraphify');
+    makeFakeExec(binDir, 'crew-graph');
     const withBinEnv = { ...emptyPathEnv, PATH: binDir };
     const noGraphPolicy = resolveRuntimeToolingPolicy(tmpRepo, withBinEnv);
     assert.strictEqual(noGraphPolicy.sloptimize.active, true);
@@ -309,11 +316,19 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
     assert.strictEqual(noGraphPolicy.graphNavigation.active, false);
     assert.strictEqual(noGraphPolicy.graphNavigation.promptPath, null);
 
-    // 3. Add rustygraphify-out/graph.json -> graphNavigation activates and surfaces promptPath.
-    fs.mkdirSync(path.join(tmpRepo, 'rustygraphify-out'), { recursive: true });
-    fs.writeFileSync(path.join(tmpRepo, 'rustygraphify-out', 'graph.json'), '{}', 'utf8');
+    // 3. Add .crew/graph.json -> graphNavigation activates and surfaces promptPath.
+    fs.mkdirSync(path.join(tmpRepo, '.crew'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, '.crew', 'graph.json'), JSON.stringify({
+      schema: 'crew.code-graph.v1',
+      owner: 'hipster',
+      nodes: [{ id: 'a.js', file: 'a.js' }],
+      edges: [],
+    }), 'utf8');
     const activeBothPolicy = resolveRuntimeToolingPolicy(tmpRepo, withBinEnv);
     assert.strictEqual(activeBothPolicy.graphNavigation.active, true);
+    assert.strictEqual(activeBothPolicy.graphNavigation.crewGraphInstalled, true);
+    assert.strictEqual(activeBothPolicy.graphNavigation.graphPath, '.crew/graph.json');
+    assert.strictEqual(activeBothPolicy.graphNavigation.canWriteGraph, true);
     assert.strictEqual(activeBothPolicy.graphNavigation.promptPath, graphPrompt);
 
     // 4. Hermetic session-start.js token budget check (solo empty repo <= 1100 tokens).
@@ -351,15 +366,15 @@ test('(d) clean opt-out via disabled mode and ST_DISABLED=1 emits zero st prefix
   const binDir = path.join(tmpRoot, 'bin');
   const promptsDir = path.join(tmpRoot, 'prompts');
   try {
-    fs.mkdirSync(path.join(tmpRepo, 'rustygraphify-out'), { recursive: true });
-    fs.writeFileSync(path.join(tmpRepo, 'rustygraphify-out', 'graph.json'), '{}', 'utf8');
+    fs.mkdirSync(path.join(tmpRepo, '.crew'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, '.crew', 'graph.json'), '{}', 'utf8');
     fs.mkdirSync(promptsDir, { recursive: true });
     const slopPrompt = path.join(promptsDir, 'sloptimize.md');
     const graphPrompt = path.join(promptsDir, 'graph-navigation.md');
     fs.writeFileSync(slopPrompt, '# SlopTimize\n', 'utf8');
     fs.writeFileSync(graphPrompt, '# Graph Nav\n', 'utf8');
     makeFakeExec(binDir, 'st');
-    makeFakeExec(binDir, 'rustygraphify');
+    makeFakeExec(binDir, 'crew-graph');
 
     const baseEnv = {
       ...process.env,
@@ -375,7 +390,7 @@ test('(d) clean opt-out via disabled mode and ST_DISABLED=1 emits zero st prefix
       CREW_GRAPH_NAVIGATION_PROMPT: graphPrompt,
     };
 
-    // 1. Persisted disabled mode via installer overrides available st / rustygraphify binaries.
+    // 1. Persisted disabled mode via installer overrides available st / crew-graph binaries.
     syncAllHarnesses({
       dryRun: false,
       env: baseEnv,
@@ -432,7 +447,7 @@ test('(d) clean opt-out via disabled mode and ST_DISABLED=1 emits zero st prefix
   }
 });
 
-test('(e) zero hardcoded local user paths across repo files and .gitignore protects /rustygraphify-out/', () => {
+test('(e) zero hardcoded local user paths or private rustygraphify URLs and .gitignore protects graph outputs', () => {
   const tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' })
     .split(/\r?\n/)
     .filter(Boolean);
@@ -446,24 +461,190 @@ test('(e) zero hardcoded local user paths across repo files and .gitignore prote
 
   const localUserPathRe = new RegExp('/' + '(?:Users|home)/[A-Za-z0-9_-]+');
   const workspaceHint = 'dev-' + 'shit';
+  const privateRepoHint = 'openasocket/' + 'rustygraphify';
   for (const rel of filesToScan) {
     const text = readText(rel);
     assert.ok(!localUserPathRe.test(text), `${rel} must not contain hardcoded local user home paths`);
     assert.ok(!text.includes(workspaceHint), `${rel} must not contain local workspace path hints`);
+    assert.ok(!text.toLowerCase().includes(privateRepoHint), `${rel} must not reference private ${privateRepoHint}`);
   }
 
   const gitignorePath = path.join(ROOT, '.gitignore');
   assert.strictEqual(fs.existsSync(gitignorePath), true, '.gitignore must exist');
   const lines = fs.readFileSync(gitignorePath, 'utf8').split(/\r?\n/).map((l) => l.trim());
+  assert.ok(lines.includes('/.crew/graph.json'), '.gitignore must include /.crew/graph.json');
+  assert.ok(lines.includes('/.propellerhead-graph/'), '.gitignore must include /.propellerhead-graph/');
   assert.ok(lines.includes('/rustygraphify-out/'), '.gitignore must include /rustygraphify-out/');
 
-  const ignoreCheck = spawnSync('git', ['check-ignore', '-q', 'rustygraphify-out/graph.json'], {
+  for (const ignoredRel of ['.crew/graph.json', '.propellerhead-graph/graph.json', 'rustygraphify-out/graph.json']) {
+    const ignoreCheck = spawnSync('git', ['check-ignore', '-q', ignoredRel], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      shell: false,
+    });
+    assert.strictEqual(ignoreCheck.status, 0, `git check-ignore must ignore ${ignoredRel}`);
+  }
+
+  const sparksCheck = spawnSync('git', ['check-ignore', '-q', '.crew/sparks.example.yaml'], {
     cwd: ROOT,
     encoding: 'utf8',
     shell: false,
   });
-  assert.strictEqual(ignoreCheck.status, 0, 'git check-ignore must ignore rustygraphify-out/graph.json');
+  assert.notStrictEqual(sparksCheck.status, 0, 'git check-ignore must not ignore .crew/sparks.example.yaml');
 
   const brandJs = readText('hooks/brand.js');
+  assert.match(brandJs, /SKIP_WALK_DIRS[\s\S]*?'\.crew'/, 'hooks/brand.js must skip .crew');
+  assert.match(brandJs, /SKIP_WALK_DIRS[\s\S]*?'\.propellerhead-graph'/, 'hooks/brand.js must skip .propellerhead-graph');
   assert.match(brandJs, /SKIP_WALK_DIRS[\s\S]*?'rustygraphify-out'/, 'hooks/brand.js must skip rustygraphify-out');
+});
+
+test('(f) Option A graph precedence (.crew > .propellerhead-graph > rustygraphify-out), schema parsing, and CrewFlashMob ownership deferral', () => {
+  const tmpRoot = makeTmpDir('hp-graph-owner-');
+  const repoDir = path.join(tmpRoot, 'repo');
+  const crewDir = path.join(tmpRoot, 'crew');
+  const binDir = path.join(tmpRoot, 'bin');
+  try {
+    fs.mkdirSync(repoDir, { recursive: true });
+    fs.mkdirSync(crewDir, { recursive: true });
+    makeFakeExec(binDir, 'crew-graph');
+
+    const soloEnv = {
+      HOME: tmpRoot,
+      USERPROFILE: tmpRoot,
+      XDG_CONFIG_HOME: path.join(tmpRoot, '.config'),
+      CREW_CONFIG_DIR: crewDir,
+      PATH: binDir,
+    };
+
+    // 1. Legacy rustygraphify-out fallback works read-only when primary stores are absent.
+    fs.mkdirSync(path.join(repoDir, 'rustygraphify-out'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, 'rustygraphify-out', 'graph.json'),
+      JSON.stringify({ nodes: [{ id: 'legacy.js' }], links: [{ source: 'legacy.js', target: 'other.js' }] }),
+      'utf8'
+    );
+    const rustyOnly = inspectLocalCodeGraph(repoDir);
+    assert.strictEqual(rustyOnly.present, true);
+    assert.strictEqual(rustyOnly.path, 'rustygraphify-out/graph.json');
+    assert.strictEqual(rustyOnly.source, 'rustygraphify');
+    assert.strictEqual(rustyOnly.nodeCount, 1);
+    assert.strictEqual(rustyOnly.edgeCount, 1);
+
+    // 2. .propellerhead-graph/graph.json overrides rustygraphify-out/graph.json and parses propellerhead.code-graph.v1.
+    fs.mkdirSync(path.join(repoDir, '.propellerhead-graph'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, '.propellerhead-graph', 'graph.json'),
+      JSON.stringify({
+        schema: 'propellerhead.code-graph.v1',
+        nodes: [{ id: 'a.js', file: 'src/a.js' }, { id: 'b.js', file: 'src/b.js' }],
+        edges: [{ from: 'src/a.js', to: 'src/b.js', relation: 'imports' }],
+      }),
+      'utf8'
+    );
+    const pgActive = inspectLocalCodeGraph(repoDir);
+    assert.strictEqual(pgActive.path, '.propellerhead-graph/graph.json');
+    assert.strictEqual(pgActive.source, 'propeller-graph');
+    assert.strictEqual(pgActive.schema, 'propellerhead.code-graph.v1');
+    assert.strictEqual(pgActive.fileCount, 2);
+    assert.strictEqual(pgActive.fromToEdgeCount, 1);
+
+    // 3. .crew/graph.json overrides both and parses crew.code-graph.v1 with summary + owner.
+    fs.mkdirSync(path.join(repoDir, '.crew'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, '.crew', 'graph.json'),
+      JSON.stringify({
+        schema: 'crew.code-graph.v1',
+        owner: 'hipster',
+        summary: { nodeCount: 3, edgeCount: 2 },
+        nodes: [
+          { id: 'src/ui.js', file: 'src/ui.js' },
+          { id: 'src/theme.js', file: 'src/theme.js' },
+          { id: 'src/tokens.js', file: 'src/tokens.js' },
+        ],
+        edges: [
+          { from: 'src/ui.js', to: 'src/theme.js', relation: 'imports' },
+          { from: 'src/theme.js', to: 'src/tokens.js', relation: 'imports' },
+        ],
+      }),
+      'utf8'
+    );
+    const cgActive = inspectLocalCodeGraph(repoDir);
+    assert.strictEqual(cgActive.path, '.crew/graph.json');
+    assert.strictEqual(cgActive.source, 'crew-graph');
+    assert.strictEqual(cgActive.schema, 'crew.code-graph.v1');
+    assert.strictEqual(cgActive.owner, 'hipster');
+    assert.strictEqual(cgActive.nodeCount, 3);
+    assert.strictEqual(cgActive.edgeCount, 2);
+    assert.strictEqual(cgActive.fileCount, 3);
+    assert.strictEqual(cgActive.fromToEdgeCount, 2);
+    assert.deepStrictEqual(cgActive.summary, { nodeCount: 3, edgeCount: 2 });
+
+    // Solo mode without graph-owner.json: Hipster can write using --owner hipster --respect-owner.
+    const soloOwnership = resolveGraphOwnership(repoDir, soloEnv);
+    assert.strictEqual(soloOwnership.ownedByFlashmob, false);
+    assert.strictEqual(soloOwnership.canWrite, true);
+    assert.strictEqual(soloOwnership.owner, 'hipster');
+    assert.strictEqual(soloOwnership.buildCommand, 'crew-graph build --json --owner hipster --respect-owner');
+    assert.deepStrictEqual(soloOwnership.buildArgs, ['build', '--json', '--owner', 'hipster', '--respect-owner']);
+
+    // 4. CrewFlashMob claims $CREW_CONFIG_DIR/graph-owner.json -> Hipster yields writes!
+    const ownerFile = path.join(crewDir, 'graph-owner.json');
+    fs.writeFileSync(ownerFile, JSON.stringify({ schemaVersion: 1, owner: 'crew-flashmob', version: '0.5.0' }), 'utf8');
+    const ownerInfo = readGraphOwner(soloEnv);
+    assert.strictEqual(ownerInfo.exists, true);
+    assert.strictEqual(ownerInfo.ownedByFlashmob, true);
+
+    const flashmobOwnership = resolveGraphOwnership(repoDir, soloEnv);
+    assert.strictEqual(flashmobOwnership.ownedByFlashmob, true);
+    assert.strictEqual(flashmobOwnership.canWrite, false);
+    assert.strictEqual(flashmobOwnership.owner, 'crew-flashmob');
+    assert.strictEqual(flashmobOwnership.buildCommand, 'crew-flashmob graph refresh');
+    assert.strictEqual(flashmobOwnership.buildArgs, null);
+
+    const policyWithOwner = resolveRuntimeToolingPolicy(repoDir, soloEnv);
+    assert.strictEqual(policyWithOwner.graphNavigation.active, true);
+    assert.strictEqual(policyWithOwner.graphNavigation.ownedByFlashmob, true);
+    assert.strictEqual(policyWithOwner.graphNavigation.canWriteGraph, false);
+    assert.strictEqual(policyWithOwner.graphNavigation.recommendedCommand, 'crew-flashmob graph refresh');
+    assert.match(formatRuntimeToolingLine(repoDir, soloEnv), /owner:crew-flashmob/);
+
+    // 5. .crew/graph.json owner === "crew-flashmob" also forces deferral even without global graph-owner.json.
+    fs.rmSync(ownerFile, { force: true });
+    fs.writeFileSync(
+      path.join(repoDir, '.crew', 'graph.json'),
+      JSON.stringify({ schema: 'crew.code-graph.v1', owner: 'crew-flashmob', nodes: [], edges: [] }),
+      'utf8'
+    );
+    const localClaim = resolveGraphOwnership(repoDir, soloEnv);
+    assert.strictEqual(localClaim.ownedByFlashmob, true);
+    assert.strictEqual(localClaim.canWrite, false);
+
+    // 6. Fail-closed symlink rejection on $CREW_CONFIG_DIR/graph-owner.json and .crew/graph.json.
+    if (process.platform !== 'win32') {
+      const outside = path.join(tmpRoot, 'outside.json');
+      fs.writeFileSync(outside, JSON.stringify({ schemaVersion: 1, owner: 'attacker' }), 'utf8');
+      fs.symlinkSync(outside, ownerFile);
+      assert.throws(() => readGraphOwner(soloEnv), (err) => err && err.code === 'ESYMLINK');
+      const tamperedPolicy = resolveRuntimeToolingPolicy(repoDir, soloEnv);
+      assert.strictEqual(tamperedPolicy.graphNavigation.active, false);
+      assert.strictEqual(tamperedPolicy.graphNavigation.canWriteGraph, false);
+      assert.strictEqual(tamperedPolicy.graphNavigation.reason, 'symlink-rejected');
+
+      fs.rmSync(ownerFile, { force: true });
+      const graphJsonPath = path.join(repoDir, '.crew', 'graph.json');
+      fs.rmSync(graphJsonPath, { force: true });
+      fs.symlinkSync(outside, graphJsonPath);
+      assert.throws(() => inspectLocalCodeGraph(repoDir), (err) => err && err.code === 'ESYMLINK');
+    }
+
+    const normalized = summarizeCodeGraph({
+      schema: 'crew.code-graph.v1',
+      nodes: [{ id: 'x', file: 'src/x.ts' }],
+      edges: [{ from: 'src/x.ts', to: 'src/y.ts' }],
+    });
+    assert.strictEqual(normalized.fileCount, 1);
+    assert.strictEqual(normalized.fromToEdgeCount, 1);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });
