@@ -1,6 +1,6 @@
 {
   "name": "hipster",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "Five-second human comprehension, zero-configuration DX ergonomics, finished interaction states, and live-glass browser/terminal verification before any feature ships.",
   "license": "AGPL-3.0-only",
@@ -17,7 +17,9 @@
     "sync": "node scripts/install-all.js",
     "install:all": "node scripts/install-all.js",
     "tools:check": "node scripts/install-tools.js --check",
-    "install:tools": "node scripts/install-tools.js"
+    "install:tools": "node scripts/install-tools.js",
+    "update:status": "node lib/auto-update.js status",
+    "update:check": "node lib/auto-update.js check"
   },
   "files": [
     "AGENTS.md",

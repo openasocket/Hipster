@@ -42,6 +42,7 @@ test('package.json files allowlist and npm pack --dry-run --json enforce packagi
   if (fs.existsSync(path.join(ROOT, 'lib', 'fs-safe.js'))) {
     requiredFiles.push('lib/fs-safe.js');
   }
+  requiredFiles.push('lib/auto-update.js');
   for (const rel of requiredFiles) {
     assert.ok(packedSet.has(rel), `npm pack output must include ${rel}`);
   }

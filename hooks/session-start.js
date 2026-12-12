@@ -21,6 +21,21 @@ const {
   detectWorkspaceEnclave,
   formatMemoryInjection,
 } = require('./memory');
+const { maybeSpawnBackgroundUpdateCheck } = require('../lib/auto-update');
+
+function triggerSoloAutoUpdate(input = {}, env = process.env, opts = {}) {
+  try {
+    const safeInput = input && typeof input === 'object' ? input : {};
+    const safeEnv = env && typeof env === 'object' ? env : process.env;
+    return maybeSpawnBackgroundUpdateCheck({
+      env: safeEnv,
+      harness: safeInput.harness || null,
+      ...opts,
+    });
+  } catch {
+    return { spawned: false, reason: 'error' };
+  }
+}
 
 function buildFullHipsterContext(input = {}, env = process.env, ensembleInfoOverride = null, levelOverride = null) {
   const safeInput = input || {};
@@ -58,6 +73,7 @@ function buildFullHipsterContext(input = {}, env = process.env, ensembleInfoOver
 function buildSessionContext(input = {}, env = process.env) {
   const safeInput = input || {};
   const safeEnv = env || process.env;
+  triggerSoloAutoUpdate(safeInput, safeEnv);
   const sessionId = safeInput.session_id || safeInput.sessionId || '';
   const act = _act.resolveActivation('hipster', sessionId, safeEnv, {
     personaStateDir: stateDir(safeEnv),
@@ -99,7 +115,7 @@ function buildSessionContext(input = {}, env = process.env) {
   return buildFullHipsterContext(safeInput, safeEnv, ensembleInfo, level);
 }
 
-module.exports = { buildSessionContext, buildFullHipsterContext, buildFullContext: buildFullHipsterContext };
+module.exports = { buildSessionContext, buildFullHipsterContext, buildFullContext: buildFullHipsterContext, triggerSoloAutoUpdate };
 
 if (require.main === module) {
   (async () => {

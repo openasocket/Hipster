@@ -19,7 +19,7 @@ Hipster/
 ├── SPEC.md                          # This Maestro build specification
 ├── CREW_PROTOCOL.md                 # Crew Universe wire protocol & state/memory specification
 ├── crew-persona.json                # Crew persona descriptor & capability metadata
-├── package.json                     # Zero-dependency Node package ("name": "hipster", "version": "0.3.3")
+├── package.json                     # Zero-dependency Node package ("name": "hipster", "version": "0.3.4")
 ├── plugin.json                      # Root plugin manifest
 ├── gemini-extension.json            # Gemini CLI manifest
 ├── .mcp.json                        # MCP server configuration (chrome-devtools)
@@ -46,6 +46,7 @@ Hipster/
 ├── rules/
 │   └── hipster.mdc                  # Cursor project ruleset
 ├── lib/
+│   ├── auto-update.js               # Solo-mode 24h auto-update checker & updater (defers to CrewFlashMob)
 │   └── fs-safe.js                   # Symlink-safe, bounded-read, atomic-write filesystem helpers
 ├── pi-extension/
 │   ├── index.js                     # Pi & Oh My Pi TUI status bar & /hipster (/sammy) commands
