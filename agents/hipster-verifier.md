@@ -11,7 +11,7 @@ description: >
   (INV-LLM-07). Changes no product source files.
 disallowedTools: Agent, Task, TeamCreate, Write, Edit, MultiEdit, NotebookEdit
 permissionMode: plan
-maxTurns: 20
+maxTurns: 350
 model: sonnet
 effort: low
 ---

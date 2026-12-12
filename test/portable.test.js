@@ -348,3 +348,53 @@ test('fleet-wide commit trailer, structured commit body, and explicit release no
     );
   }
 });
+
+test('agent turn caps align with CrewFlashMob v0.8.8 floors and contain no soft tool-call caps', () => {
+  const CREW_FLASHMOB_HARD_MAX = 500;
+  const CREW_FLASHMOB_VERIFIER_FLOOR = 350;
+
+  const agentsDir = p('agents');
+  const agentFiles = fs.readdirSync(agentsDir)
+    .filter((name) => name.endsWith('.md'))
+    .sort();
+  assert.ok(agentFiles.includes('hipster.md'), 'agents/hipster.md must exist');
+  assert.ok(agentFiles.includes('hipster-verifier.md'), 'agents/hipster-verifier.md must exist');
+
+  for (const name of agentFiles) {
+    const rel = `agents/${name}`;
+    const raw = readText(rel);
+    const fm = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    assert.ok(fm, `${rel} missing YAML frontmatter`);
+
+    const turnMatches = fm[1].match(/^(?:maxTurns|max_turns):.*$/gm) || [];
+    assert.strictEqual(turnMatches.length, 1, `${rel} must declare maxTurns/max_turns exactly once`);
+
+    const valMatch = turnMatches[0].match(/^(?:maxTurns|max_turns):\s*(\d+)\s*$/);
+    assert.ok(valMatch, `${rel} maxTurns must be a positive integer (got: ${turnMatches[0]})`);
+    const maxTurns = Number(valMatch[1]);
+
+    const isReadOnlyVerifier =
+      /^permissionMode:\s*plan\s*$/m.test(fm[1]) ||
+      /^disallowedTools:.*\b(?:Write|Edit)\b/m.test(fm[1]) ||
+      /-(?:auditor|verifier|reviewer)\.md$/.test(name);
+
+    const floor = isReadOnlyVerifier ? CREW_FLASHMOB_VERIFIER_FLOOR : CREW_FLASHMOB_HARD_MAX;
+    assert.ok(
+      maxTurns >= floor,
+      `${rel} maxTurns=${maxTurns} is below CrewFlashMob v0.8.8 floor (${floor})`
+    );
+  }
+
+  const softCapRe = /\b(?:at most|max(?:imum)?|no more than|limit(?:ed)? to|<=)\s+\d+\s+(?:tool\s+calls?|turns?)\b/i;
+  for (const name of agentFiles) {
+    const rel = `agents/${name}`;
+    assert.strictEqual(softCapRe.test(readText(rel)), false, `${rel} must not contain soft tool-call or turn caps`);
+  }
+  const skillsDir = p('skills');
+  for (const ent of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue;
+    const rel = `skills/${ent.name}/SKILL.md`;
+    if (!fs.existsSync(p(rel))) continue;
+    assert.strictEqual(softCapRe.test(readText(rel)), false, `${rel} must not contain soft tool-call or turn caps`);
+  }
+});
