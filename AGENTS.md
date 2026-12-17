@@ -43,6 +43,7 @@ Sole writer: `.hipster.json`, kits, `$CREW_CONFIG_DIR/memory/agents/hipster/` (n
 
 - **SlopTimize (`st`):** Active (`auto`+`command -v st`/enabled, not disabled/`ST_DISABLED=1`): `st` prefix, lazy-load `sloptimize.md` (`$CREW_SLOPTIMIZE_PROMPT`/`executiveModel.sloptimizePromptPath` in `$CREW_CONFIG_DIR/registry.json`); else no `st` prefix.
 - **Graph Nav:** Cross-file only (skip decks/docs/assets, single-file edits, literal search): `command -v st crew-graph`, `test -f .crew/graph.json`/`st graph stats` (solo `--owner hipster --respect-owner`, else `crew-flashmob graph refresh` per `$CREW_CONFIG_DIR/graph-owner.json`); only when configured & active, lazy-load `graph-navigation.md` (`$CREW_GRAPH_NAVIGATION_PROMPT`/`executiveModel.graphNavigationPromptPath`), else skip cleanly to ordinary search/reads.
+- **Micro-Spark:** Gate: `CREW_MICROSPARK`/`CREW_MICROSPARK_STANDALONE`!=off/0/false, `$CREW_CONFIG_DIR/microspark.json` (`personas.hipster`; `crew-flashmob microspark persona-contract|toggle --persona hipster`); 0-token skip if off/trivial/no CLI. When(W1/W2): UX/workflow ideation, onboarding friction, UI interaction design. How: 1 zero-tool check (inevitable friction/zero-UI?)->1-3 `SPARK_HYPOTHESIS | id=SPK-## | breaks=A#|none | target= | hypothesis= | check=` on gaps.
 
 ## Levels & Skills
 

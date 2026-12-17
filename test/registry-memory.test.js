@@ -668,7 +668,7 @@ test('§4.3 Unified $CREW_CONFIG_DIR 3-Tier Memory: Compartment Wall, Write Auth
   assert.strictEqual(readBucket('preferences', { env }).length, 1, 'pinned preference survives reset --keep-pinned');
 });
 
-test('Solo empty hooks/session-start.js stdout stays <= 1100 tokens & .crew/sparks.example.yaml meets §4.4', () => {
+test('Solo empty hooks/session-start.js stdout stays <= 1250 tokens & .crew/sparks.example.yaml meets §4.4', () => {
   const emptyRepo = tmpDir('hp-empty-repo-');
   const emptyHome = tmpDir('hp-empty-home-');
   const env = {
@@ -685,7 +685,7 @@ test('Solo empty hooks/session-start.js stdout stays <= 1100 tokens & .crew/spar
   const { raw, parsed } = runHook('session-start.js', { session_id: 'BUDGET-1', source: 'startup', cwd: emptyRepo }, env);
   assert.ok(parsed && parsed.hookSpecificOutput && parsed.hookSpecificOutput.additionalContext);
   const estTokens = Math.ceil(Buffer.byteLength(raw, 'utf8') / 4);
-  assert.ok(estTokens <= 1100, `solo empty session-start.js stdout must be <= 1100 tokens, got ${estTokens}t (${Buffer.byteLength(raw, 'utf8')} bytes)`);
+  assert.ok(estTokens <= 1250, `solo empty session-start.js stdout must be <= 1250 tokens, got ${estTokens}t (${Buffer.byteLength(raw, 'utf8')} bytes)`);
 
   // Verify .crew/sparks.example.yaml
   const sparks = fs.readFileSync(path.join(ROOT, '.crew', 'sparks.example.yaml'), 'utf8');

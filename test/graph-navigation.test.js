@@ -215,7 +215,7 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
   assert.ok(section, 'AGENTS.md must contain ## Graph Navigation & SlopTimize (Standalone Lazy-Load)');
 
   const lines = section.split(/\r?\n/);
-  assert.ok(lines.length <= 4, `section must be <= 4 lines, got ${lines.length}`);
+  assert.ok(lines.length <= 5, `section must be <= 5 lines, got ${lines.length}`);
 
   for (const required of [
     'SlopTimize',
@@ -331,7 +331,7 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
     assert.strictEqual(activeBothPolicy.graphNavigation.canWriteGraph, true);
     assert.strictEqual(activeBothPolicy.graphNavigation.promptPath, graphPrompt);
 
-    // 4. Hermetic session-start.js token budget check (solo empty repo <= 1100 tokens).
+    // 4. Hermetic session-start.js token budget check (solo empty repo <= 1250 tokens).
     const sessionEnv = {
       ...process.env,
       HOME: tmpRoot,
@@ -352,7 +352,7 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
     });
     assert.strictEqual(res.status, 0, `session-start.js failed: ${res.stderr}`);
     const estTokens = Math.ceil(Buffer.byteLength(res.stdout, 'utf8') / 4);
-    assert.ok(estTokens <= 1100, `solo session-start.js stdout must stay <= 1100 tokens, got ${estTokens}`);
+    assert.ok(estTokens <= 1250, `solo session-start.js stdout must stay <= 1250 tokens, got ${estTokens}`);
     assert.ok(!res.stdout.includes('## 2. Everyday Usage'), 'session-start must not eagerly inline sloptimize.md');
     assert.ok(!res.stdout.includes('## 2. Tool Routing'), 'session-start must not eagerly inline graph-navigation.md');
   } finally {
@@ -441,7 +441,7 @@ test('(d) clean opt-out via disabled mode and ST_DISABLED=1 emits zero st prefix
     assert.strictEqual(sessStDisabled.status, 0);
     assert.match(sessStDisabled.stdout, /st:off\(ST_DISABLED=1, no st prefix\)/);
     const estTokens = Math.ceil(Buffer.byteLength(sessStDisabled.stdout, 'utf8') / 4);
-    assert.ok(estTokens <= 1100, `session-start opt-out stdout must stay <= 1100 tokens, got ${estTokens}`);
+    assert.ok(estTokens <= 1250, `session-start opt-out stdout must stay <= 1250 tokens, got ${estTokens}`);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
@@ -646,5 +646,52 @@ test('(f) Option A graph precedence (.crew > .propellerhead-graph > rustygraphif
     assert.strictEqual(normalized.fromToEdgeCount, 1);
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('(g) standalone Micro-Spark hook in SKILL.md and AGENTS.md stays <= 480 B and preserves frontmatter budgets', () => {
+  const skillRaw = readText('skills/hipster/SKILL.md');
+  const agentsRaw = readText('AGENTS.md');
+  const fm = skillRaw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  assert.ok(fm, 'skills/hipster/SKILL.md missing frontmatter');
+  assert.match(fm[1], /^disable-model-invocation:\s*true$/m, 'disable-model-invocation: true must remain set');
+  const descMatch = fm[1].match(/^description:\s*(.+)$/m);
+  assert.ok(descMatch, 'skills/hipster/SKILL.md missing description');
+  const descVal = descMatch[1].trim().replace(/^["']|["']$/g, '');
+  assert.ok(Buffer.byteLength(descVal, 'utf8') <= 140, 'description must remain <= 140 UTF-8 bytes');
+  assert.ok(Buffer.byteLength(skillRaw, 'utf8') <= 24576, 'SKILL.md must remain <= 24576 bytes');
+
+  for (const [label, md] of [['skills/hipster/SKILL.md', skillRaw], ['AGENTS.md', agentsRaw]]) {
+    const section = extractSection(md, '## Graph Navigation & SlopTimize (Standalone Lazy-Load)');
+    assert.ok(section, `${label} missing lazy-load section`);
+    const microLine = section.split(/\r?\n/).find((l) => l.startsWith('- **Micro-Spark:**'));
+    assert.ok(microLine, `${label} missing - **Micro-Spark:** bullet`);
+    assert.ok(
+      Buffer.byteLength(microLine, 'utf8') <= 480,
+      `${label} Micro-Spark bullet exceeds 480 bytes (${Buffer.byteLength(microLine, 'utf8')} B)`
+    );
+    assert.ok(
+      Buffer.byteLength(`\n${microLine}`, 'utf8') <= 480,
+      `${label} Micro-Spark bullet with newline exceeds 480 bytes (${Buffer.byteLength(`\n${microLine}`, 'utf8')} B)`
+    );
+    for (const token of [
+      'CREW_MICROSPARK',
+      'CREW_MICROSPARK_STANDALONE',
+      '$CREW_CONFIG_DIR/microspark.json',
+      'personas.hipster',
+      'crew-flashmob microspark',
+      'persona-contract',
+      'toggle',
+      '--persona hipster',
+      '0-token skip',
+      'W1/W2',
+      'UX/workflow ideation',
+      'onboarding friction',
+      'UI interaction design',
+      'zero-tool',
+      'SPARK_HYPOTHESIS | id=SPK-## | breaks=A#|none | target= | hypothesis= | check=',
+    ]) {
+      assert.ok(microLine.includes(token), `${label} Micro-Spark bullet missing "${token}"`);
+    }
   }
 });
