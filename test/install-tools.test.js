@@ -20,6 +20,11 @@ const {
   SCRUBBED_ENV_KEYS,
   CREW_GRAPH_RELEASE_BASE_URL,
   CREW_GRAPH_RELEASE_TARGETS,
+  MIN_CREW_GRAPH_VERSION,
+  isEnclaveBlocked,
+  parseCrewGraphVersion,
+  compareSemver,
+  getCrewGraphVersion,
   scrubChildEnv,
   getCrewGraphReleaseAsset,
   parseSha256Sums,
@@ -30,6 +35,7 @@ const {
   resolveWindowsSafeInvocation,
   buildInstallPlan,
   executeInstallPlan,
+  parseCliArgs,
 } = require('../scripts/install-tools');
 
 const CATEGORY_EXPECTED_TOOLS = Object.freeze({
@@ -606,6 +612,190 @@ test('crew-graph defers cleanly to crew-flashmob when $CREW_CONFIG_DIR/graph-own
     assert.strictEqual(cliJson.summary.delegatedToFlashmob, 1);
     assert.strictEqual(cliJson.results[0].status, 'delegated-to-flashmob');
     assert.strictEqual(cliJson.results[0].managedBy, 'crew-flashmob');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('crew-graph offline version check (MIN_CREW_GRAPH_VERSION=0.4.0), --upgrade, --enclave hard-block, and flashmob deferral', () => {
+  assert.strictEqual(MIN_CREW_GRAPH_VERSION, '0.4.0');
+  assert.strictEqual(TOOL_CATALOG['crew-graph'].minVersion, '0.4.0');
+  assert.strictEqual(parseCrewGraphVersion('crew-graph 0.3.0\n'), '0.3.0');
+  assert.strictEqual(parseCrewGraphVersion('crew-graph v0.4.0-rc.1'), '0.4.0-rc.1');
+  assert.strictEqual(compareSemver('0.3.0', '0.4.0'), -1);
+  assert.strictEqual(compareSemver('0.4.0', '0.4.0'), 0);
+  assert.strictEqual(compareSemver('0.5.0', '0.4.0'), 1);
+  assert.strictEqual(isEnclaveBlocked({}, false), false);
+  assert.strictEqual(isEnclaveBlocked({}, true), true);
+  assert.strictEqual(isEnclaveBlocked({ CREW_ENCLAVE: '1' }, false), true);
+  assert.strictEqual(isEnclaveBlocked({ CREW_NO_NETWORK: '1' }, false), true);
+
+  const parsedFlags = parseCliArgs(['--tools', 'crew-graph', '--upgrade', '--enclave', '--dry-run', '--json']);
+  assert.strictEqual(parsedFlags.upgrade, true);
+  assert.strictEqual(parsedFlags.enclave, true);
+  assert.strictEqual(parsedFlags.dryRun, true);
+  assert.strictEqual(parsedFlags.json, true);
+
+  const tmpRoot = makeTmpDir('hp-cg-version-');
+  try {
+    const fakeHome = path.join(tmpRoot, 'home');
+    const crewDir = path.join(tmpRoot, 'crew');
+    const binDir = path.join(tmpRoot, 'bin');
+    fs.mkdirSync(fakeHome, { recursive: true });
+    fs.mkdirSync(crewDir, { recursive: true });
+    fs.mkdirSync(binDir, { recursive: true });
+
+    const isWin = process.platform === 'win32';
+    const cgPath = path.join(binDir, isWin ? 'crew-graph.cmd' : 'crew-graph');
+    fs.writeFileSync(
+      cgPath,
+      isWin ? '@echo off\r\necho crew-graph 0.3.0\r\n' : '#!/bin/sh\necho "crew-graph 0.3.0"\n',
+      'utf8'
+    );
+    if (!isWin) fs.chmodSync(cgPath, 0o755);
+
+    const env = {
+      HOME: fakeHome,
+      USERPROFILE: fakeHome,
+      CREW_CONFIG_DIR: crewDir,
+      PATH: binDir,
+    };
+
+    // Offline version probe helper
+    const spawnOld = () => ({ status: 0, stdout: 'crew-graph 0.3.0\n', stderr: '' });
+    const spawnOk = () => ({ status: 0, stdout: 'crew-graph 0.4.0\n', stderr: '' });
+    assert.strictEqual(getCrewGraphVersion(cgPath, { env, spawnFn: spawnOld }), '0.3.0');
+    assert.strictEqual(getCrewGraphVersion(cgPath, { env, spawnFn: spawnOk }), '0.4.0');
+
+    // Outdated 0.3.0 vs current 0.4.0
+    const oldPlan = buildInstallPlan({
+      platform: 'darwin',
+      arch: 'arm64',
+      tools: ['crew-graph'],
+      env,
+      managers: { cargo: '/usr/bin/cargo' },
+      includeDefaultDirs: false,
+      versionSpawnFn: spawnOld,
+    });
+    assert.strictEqual(oldPlan.items[0].installed, true);
+    assert.strictEqual(oldPlan.items[0].installedVersion, '0.3.0');
+    assert.strictEqual(oldPlan.items[0].minVersion, '0.4.0');
+    assert.strictEqual(oldPlan.items[0].outdated, true);
+    assert.strictEqual(oldPlan.items[0].action, 'already-installed');
+    assert.strictEqual(oldPlan.outdatedCount, 1);
+
+    const currentPlan = buildInstallPlan({
+      platform: 'darwin',
+      arch: 'arm64',
+      tools: ['crew-graph'],
+      env,
+      managers: { cargo: '/usr/bin/cargo' },
+      includeDefaultDirs: false,
+      versionSpawnFn: spawnOk,
+    });
+    assert.strictEqual(currentPlan.items[0].installedVersion, '0.4.0');
+    assert.strictEqual(currentPlan.items[0].outdated, false);
+    assert.strictEqual(currentPlan.outdatedCount, 0);
+
+    // --upgrade with fromSource adds --force to cargo args and reports would-upgrade on dry-run
+    const upgradeSourcePlan = buildInstallPlan({
+      platform: 'darwin',
+      arch: 'arm64',
+      tools: ['crew-graph'],
+      fromSource: true,
+      upgrade: true,
+      env,
+      managers: { cargo: '/usr/bin/cargo' },
+      includeDefaultDirs: false,
+      versionSpawnFn: spawnOld,
+    });
+    assert.strictEqual(upgradeSourcePlan.items[0].action, 'upgrade');
+    assert.ok(upgradeSourcePlan.items[0].args.includes('--force'), 'cargo upgrade must pass --force');
+    const drySource = executeInstallPlan(upgradeSourcePlan, { dryRun: true, env });
+    assert.strictEqual(drySource.results[0].status, 'would-upgrade');
+    assert.strictEqual(drySource.summary.wouldUpgrade, 1);
+
+    // --upgrade without fromSource prefers github-release
+    const upgradeReleasePlan = buildInstallPlan({
+      platform: 'darwin',
+      arch: 'arm64',
+      tools: ['crew-graph'],
+      upgrade: true,
+      env,
+      managers: { cargo: '/usr/bin/cargo' },
+      includeDefaultDirs: false,
+      versionSpawnFn: spawnOld,
+    });
+    assert.strictEqual(upgradeReleasePlan.items[0].action, 'upgrade');
+    assert.strictEqual(upgradeReleasePlan.items[0].manager, 'github-release');
+
+    // --enclave, CREW_ENCLAVE=1, and CREW_NO_NETWORK=1 hard-block upgrade with zero spawns
+    for (const [label, extraEnv, enclaveFlag] of [
+      ['--enclave', {}, true],
+      ['CREW_ENCLAVE=1', { CREW_ENCLAVE: '1' }, false],
+      ['CREW_NO_NETWORK=1', { CREW_NO_NETWORK: '1' }, false],
+    ]) {
+      let spawnCount = 0;
+      const encPlan = buildInstallPlan({
+        platform: 'darwin',
+        arch: 'arm64',
+        tools: ['crew-graph'],
+        upgrade: true,
+        enclave: enclaveFlag,
+        env: { ...env, ...extraEnv },
+        managers: { cargo: '/usr/bin/cargo' },
+        includeDefaultDirs: false,
+        versionSpawnFn: spawnOld,
+      });
+      assert.strictEqual(encPlan.enclave, true, `${label} must mark plan.enclave=true`);
+      assert.strictEqual(encPlan.items[0].action, 'blocked-enclave', `${label} must block upgrade`);
+      const encExec = executeInstallPlan(encPlan, {
+        dryRun: false,
+        env: { ...env, ...extraEnv },
+        spawnFn: () => {
+          spawnCount += 1;
+          return { status: 0 };
+        },
+      });
+      assert.strictEqual(spawnCount, 0, `${label} must never spawn installer`);
+      assert.strictEqual(encExec.results[0].status, 'blocked-enclave');
+      assert.strictEqual(encExec.results[0].ok, false);
+      assert.strictEqual(encExec.summary.blockedEnclave, 1);
+    }
+
+    // Flashmob-owned outdated crew-graph still defers and hints `crew-flashmob graph upgrade`
+    fs.writeFileSync(
+      path.join(crewDir, 'graph-owner.json'),
+      JSON.stringify({ schemaVersion: 1, owner: 'crew-flashmob', version: '0.5.0' }),
+      'utf8'
+    );
+    let flashmobSpawnCount = 0;
+    const fmPlan = buildInstallPlan({
+      platform: 'darwin',
+      arch: 'arm64',
+      tools: ['crew-graph'],
+      upgrade: true,
+      env,
+      managers: { cargo: '/usr/bin/cargo' },
+      includeDefaultDirs: false,
+      versionSpawnFn: spawnOld,
+    });
+    assert.strictEqual(fmPlan.ownedByFlashmob, true);
+    assert.strictEqual(fmPlan.items[0].outdated, true);
+    assert.strictEqual(fmPlan.items[0].installedVersion, '0.3.0');
+    assert.strictEqual(fmPlan.items[0].action, 'already-installed');
+    assert.strictEqual(fmPlan.items[0].managedBy, 'crew-flashmob');
+    assert.ok(fmPlan.items[0].note.includes('crew-flashmob graph upgrade'));
+    const fmExec = executeInstallPlan(fmPlan, {
+      dryRun: false,
+      env,
+      spawnFn: () => {
+        flashmobSpawnCount += 1;
+        return { status: 0 };
+      },
+    });
+    assert.strictEqual(flashmobSpawnCount, 0, 'flashmob-owned outdated crew-graph must never spawn installer');
+    assert.strictEqual(fmExec.results[0].status, 'skipped-installed');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

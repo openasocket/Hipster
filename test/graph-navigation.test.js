@@ -224,21 +224,19 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
     'sloptimize.md',
     '$CREW_SLOPTIMIZE_PROMPT',
     'executiveModel.sloptimizePromptPath',
-    'command -v st crew-graph',
-    'test -f .crew/graph.json',
-    '--owner hipster --respect-owner',
-    'crew-flashmob graph refresh',
+    'command -v crew-graph',
+    'CREW_GRAPH_NAVIGATION_MODE=disabled',
+    'crew-flashmob graph build',
+    'crew-graph build --json --owner hipster --respect-owner',
     '$CREW_CONFIG_DIR/graph-owner.json',
-    'st graph stats',
     'graph-navigation.md',
     '$CREW_GRAPH_NAVIGATION_PROMPT',
     'executiveModel.graphNavigationPromptPath',
     '$CREW_CONFIG_DIR/registry.json',
-    'only when configured & active',
+    'GRAPH-ABSENT: reason=<...>',
     'decks/docs/assets',
     'single-file edits',
     'literal search',
-    'else skip cleanly to ordinary search/reads',
   ]) {
     assert.ok(section.includes(required), `lazy-load section missing "${required}"`);
   }
@@ -314,6 +312,8 @@ test('(c) environment-validated lazy-load for both sloptimize and graph-navigati
     assert.strictEqual(formatShellCommand('npm test', noGraphPolicy), 'st npm test');
     assert.strictEqual(formatShellCommand('st git status', noGraphPolicy), 'st git status');
     assert.strictEqual(noGraphPolicy.graphNavigation.active, false);
+    assert.strictEqual(noGraphPolicy.graphNavigation.needsBootstrap, true);
+    assert.strictEqual(noGraphPolicy.graphNavigation.reason, 'bootstrap-needed');
     assert.strictEqual(noGraphPolicy.graphNavigation.promptPath, null);
 
     // 3. Add .crew/graph.json -> graphNavigation activates and surfaces promptPath.
@@ -693,5 +693,92 @@ test('(g) standalone Micro-Spark hook in SKILL.md and AGENTS.md stays <= 480 B a
     ]) {
       assert.ok(microLine.includes(token), `${label} Micro-Spark bullet missing "${token}"`);
     }
+  }
+});
+
+test('(h) crew-graph gate bootstraps missing .crew/graph.json without skip-before-build and emits GRAPH-ABSENT', () => {
+  const skillsDir = path.join(ROOT, 'skills');
+  const docTargets = ['AGENTS.md'];
+  for (const ent of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+    if (ent.isDirectory() && fs.existsSync(path.join(skillsDir, ent.name, 'SKILL.md'))) {
+      docTargets.push(path.join('skills', ent.name, 'SKILL.md'));
+    }
+  }
+
+  let checkedCount = 0;
+  for (const rel of docTargets) {
+    const raw = readText(rel);
+    if (!raw.includes('crew-graph')) continue;
+    checkedCount += 1;
+    assert.strictEqual(
+      raw.includes('test -f .crew/graph.json'),
+      false,
+      `${rel} must not gate out crew-graph bootstrap behind test -f .crew/graph.json`
+    );
+    const cmdIdx = raw.indexOf('command -v crew-graph');
+    const graphIdx = raw.indexOf('.crew/graph.json');
+    assert.ok(cmdIdx >= 0, `${rel} must check command -v crew-graph`);
+    assert.ok(graphIdx > cmdIdx, `${rel} must check command -v crew-graph before checking .crew/graph.json`);
+    assert.ok(raw.includes('crew-flashmob graph build'), `${rel} must bootstrap via crew-flashmob graph build when owned`);
+    assert.ok(raw.includes('crew-graph build --json --owner hipster --respect-owner'), `${rel} must bootstrap solo via crew-graph build`);
+    assert.ok(raw.includes('GRAPH-ABSENT: reason=<...>'), `${rel} must document GRAPH-ABSENT: reason=<...> signaling`);
+  }
+  assert.ok(checkedCount >= 2, 'expected AGENTS.md and skills/hipster/SKILL.md to be checked');
+
+  const skillRaw = readText('skills/hipster/SKILL.md');
+  const fm = skillRaw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  assert.ok(fm, 'skills/hipster/SKILL.md missing frontmatter');
+  assert.match(fm[1], /^disable-model-invocation:\s*true$/m, 'disable-model-invocation: true must remain set');
+  const descMatch = fm[1].match(/^description:\s*(.+)$/m);
+  assert.ok(descMatch, 'skills/hipster/SKILL.md missing description');
+  const descVal = descMatch[1].trim().replace(/^["']|["']$/g, '');
+  assert.ok(Buffer.byteLength(descVal, 'utf8') <= 140, 'description must remain <= 140 UTF-8 bytes');
+  const graphLine = skillRaw.split(/\r?\n/).find((l) => l.startsWith('- **Graph Nav:**'));
+  assert.ok(graphLine, 'skills/hipster/SKILL.md missing Graph Nav bullet');
+  assert.ok(
+    Buffer.byteLength(graphLine, 'utf8') <= 560,
+    `skills/hipster/SKILL.md Graph Nav bullet exceeds 560 UTF-8 bytes (${Buffer.byteLength(graphLine, 'utf8')} B)`
+  );
+
+  const tmpRoot = makeTmpDir('hp-graph-bootstrap-');
+  const repoDir = path.join(tmpRoot, 'repo');
+  const crewDir = path.join(tmpRoot, 'crew');
+  const binDir = path.join(tmpRoot, 'bin');
+  try {
+    fs.mkdirSync(repoDir, { recursive: true });
+    fs.mkdirSync(crewDir, { recursive: true });
+    makeFakeExec(binDir, 'crew-graph');
+    fs.writeFileSync(
+      path.join(crewDir, 'graph-owner.json'),
+      JSON.stringify({ schemaVersion: 1, owner: 'crew-flashmob', version: '0.5.0' }),
+      'utf8'
+    );
+    const env = {
+      HOME: tmpRoot,
+      USERPROFILE: tmpRoot,
+      XDG_CONFIG_HOME: path.join(tmpRoot, '.config'),
+      CREW_CONFIG_DIR: crewDir,
+      PATH: binDir,
+    };
+
+    // Missing .crew/graph.json under crew-flashmob ownership -> build
+    const missingOwnership = resolveGraphOwnership(repoDir, env);
+    assert.strictEqual(missingOwnership.ownedByFlashmob, true);
+    assert.strictEqual(missingOwnership.localGraph.present, false);
+    assert.strictEqual(missingOwnership.buildCommand, 'crew-flashmob graph build');
+
+    // Present .crew/graph.json under crew-flashmob ownership -> refresh
+    fs.mkdirSync(path.join(repoDir, '.crew'), { recursive: true });
+    fs.writeFileSync(
+      path.join(repoDir, '.crew', 'graph.json'),
+      JSON.stringify({ schema: 'crew.code-graph.v1', owner: 'crew-flashmob', nodes: [], edges: [] }),
+      'utf8'
+    );
+    const presentOwnership = resolveGraphOwnership(repoDir, env);
+    assert.strictEqual(presentOwnership.ownedByFlashmob, true);
+    assert.strictEqual(presentOwnership.localGraph.present, true);
+    assert.strictEqual(presentOwnership.buildCommand, 'crew-flashmob graph refresh');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

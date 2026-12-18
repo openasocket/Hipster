@@ -456,7 +456,7 @@ function resolveGraphOwnership(cwd = process.cwd(), env = process.env, options =
     : (globalOwner.owner || localGraph.owner || HIPSTER_OWNER);
   const canWrite = !ownedByFlashmob;
   const buildCommand = ownedByFlashmob
-    ? 'crew-flashmob graph refresh'
+    ? (localGraph.present ? 'crew-flashmob graph refresh' : 'crew-flashmob graph build')
     : 'crew-graph build --json --owner hipster --respect-owner';
   const buildArgs = ownedByFlashmob
     ? null
@@ -575,6 +575,13 @@ function resolveRuntimeToolingPolicy(cwd = process.cwd(), env = process.env) {
   const hasServerUrl = Boolean(String(safeEnv.SLOP_SERVER_URL || '').trim());
   const stUsable = stInstalled && !stDisabledFlag && !crewSlopDisabledFlag && effectiveMode !== 'disabled';
 
+  const needsBootstrap = Boolean(
+    !ownerTampered &&
+    !crewGraphDisabledFlag &&
+    effectiveGraphMode !== 'disabled' &&
+    cgBin &&
+    !hasLocalGraph
+  );
   const graphActive =
     !ownerTampered &&
     !crewGraphDisabledFlag &&
@@ -585,7 +592,9 @@ function resolveRuntimeToolingPolicy(cwd = process.cwd(), env = process.env) {
     ? 'symlink-rejected'
     : (crewGraphDisabledFlag
         ? 'CREW_GRAPH_NAVIGATION_ENABLED=0'
-        : (effectiveGraphMode === 'disabled' ? 'disabled' : (graphActive ? effectiveGraphMode : 'unconfigured')));
+        : (effectiveGraphMode === 'disabled'
+            ? 'disabled'
+            : (graphActive ? effectiveGraphMode : (needsBootstrap ? 'bootstrap-needed' : 'unconfigured'))));
   const graphPromptPath = graphActive
     ? (verifyExistingPromptFile(safeEnv.CREW_GRAPH_NAVIGATION_PROMPT) ||
        verifyExistingPromptFile(persisted.graphNavigationPromptPath) ||
@@ -611,6 +620,7 @@ function resolveRuntimeToolingPolicy(cwd = process.cwd(), env = process.env) {
       propellerGraphInstalled: Boolean(pgBin),
       rustygraphifyInstalled: Boolean(rgBin),
       hasLocalGraph,
+      needsBootstrap,
       graphPath: ownership && ownership.localGraph ? ownership.localGraph.path : null,
       graphSource: ownership && ownership.localGraph ? ownership.localGraph.source : 'none',
       graphOwner: ownership ? ownership.owner : null,
