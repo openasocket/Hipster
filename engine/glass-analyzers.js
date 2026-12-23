@@ -27,7 +27,11 @@ const {
   writeAtomicNoFollow,
   safeCopyFile,
 } = require('../lib/fs-safe');
-const { extractTagBlocks } = require('../lib/safe-scan');
+const {
+  extractTagBlocks,
+  fitArrayFieldByBinarySearch,
+  fitLinesByBinarySearch,
+} = require('../lib/safe-scan');
 const {
   MAX_STDOUT_BYTES,
   getCollection,
@@ -38,6 +42,10 @@ const {
   scrubChildEnv,
   findExecutable,
 } = require('../scripts/install-tools');
+const {
+  capToonPayload,
+  resolveCliOutputFormat,
+} = require('./toon-format');
 
 const REQUIRED_CHROME_KEYCHAIN_ARGS = HEADLESS_CHROME_KEYCHAIN_ARGS;
 const DEFAULT_LIGHTHOUSE_CHROME_FLAGS = '--headless=new --use-mock-keychain --password-store=basic';
@@ -2124,6 +2132,447 @@ function createDefaultRunAnalyzers(options = {}) {
   return hooks;
 }
 
+const VALID_STATIC_ANALYZERS = Object.freeze(['accessibility', 'layout', 'keyboard']);
+const MAX_HTML_INPUT_BYTES = 4 * 1024 * 1024;
+
+function fitAnalyzerResultWithinBudget(payload, maxBytes = MAX_STDOUT_BYTES - 1) {
+  const safe = scrubValue(payload);
+  const pretty = JSON.stringify(safe, null, 2);
+  if (Buffer.byteLength(pretty, 'utf8') <= maxBytes) {
+    return { json: pretty, bytes: Buffer.byteLength(pretty, 'utf8'), payload: safe };
+  }
+
+  const compact = JSON.stringify(safe);
+  if (Buffer.byteLength(compact, 'utf8') <= maxBytes) {
+    return { json: compact, bytes: Buffer.byteLength(compact, 'utf8'), payload: safe };
+  }
+
+  const clone = isPlainObject(safe)
+    ? { ...safe, findings: Array.isArray(safe.findings) ? [...safe.findings] : [], truncated: true }
+    : { ok: false, truncated: true, findings: [] };
+
+  const fitted = fitArrayFieldByBinarySearch(
+    clone,
+    (obj) => obj.findings,
+    (obj, arr) => {
+      obj.findings = arr;
+      obj.truncated = true;
+    },
+    maxBytes
+  );
+  if (fitted) return fitted;
+
+  const minimal = {
+    schemaVersion: 1,
+    capability: 'glass-analyzers',
+    ok: Boolean(safe && safe.ok),
+    pass: Boolean(safe && safe.pass),
+    ...(safe && safe.code ? { code: String(safe.code) } : {}),
+    ...(safe && safe.target ? { target: scrubString(safe.target, 80) } : {}),
+    ...(safe && safe.viewport ? { viewport: String(safe.viewport) } : {}),
+    ...(safe && isPlainObject(safe.counts) ? { counts: safe.counts } : {}),
+    findings: [],
+    truncated: true,
+  };
+  let minJson = JSON.stringify(minimal);
+  if (Buffer.byteLength(minJson, 'utf8') > maxBytes) {
+    minJson = JSON.stringify({
+      schemaVersion: 1,
+      capability: 'glass-analyzers',
+      ok: Boolean(safe && safe.ok),
+      pass: Boolean(safe && safe.pass),
+      truncated: true,
+    });
+  }
+  return {
+    json: minJson,
+    bytes: Buffer.byteLength(minJson, 'utf8'),
+    payload: JSON.parse(minJson),
+  };
+}
+
+function fitAnalyzerResultToonWithinBudget(payload, maxBytes = MAX_STDOUT_BYTES - 1) {
+  const safe = scrubValue(payload);
+  const toon = capToonPayload(safe, maxBytes);
+  return {
+    toon,
+    bytes: Buffer.byteLength(toon, 'utf8'),
+    payload: safe,
+  };
+}
+
+async function runStaticGlassAnalyzersFile(filePath, options = {}) {
+  const {
+    root = process.cwd(),
+    viewport = 'desktop',
+    analyzers = VALID_STATIC_ANALYZERS,
+    maxItems = 64,
+    minTapTargetPx = DEFAULT_MIN_TAP_TARGET_PX,
+    env = process.env,
+  } = options || {};
+
+  const vpId = String(viewport || 'desktop').trim().toLowerCase();
+  if (vpId !== 'desktop' && vpId !== 'mobile') {
+    throw makeError('INVALID_ARGS', `Invalid --viewport "${scrubString(viewport, 32)}": expected desktop or mobile`);
+  }
+  const vpObj = vpId === 'mobile'
+    ? { id: 'mobile', width: 390, height: 844 }
+    : { id: 'desktop', width: 1440, height: 900 };
+
+  const selectedList = Array.isArray(analyzers)
+    ? analyzers.map((a) => String(a || '').trim().toLowerCase()).filter(Boolean)
+    : VALID_STATIC_ANALYZERS;
+  if (selectedList.length === 0) {
+    throw makeError('INVALID_ARGS', '--analyzers requires at least one analyzer');
+  }
+  for (const name of selectedList) {
+    if (!VALID_STATIC_ANALYZERS.includes(name)) {
+      throw makeError('INVALID_ARGS', `Unknown analyzer "${scrubString(name, 32)}": expected ${VALID_STATIC_ANALYZERS.join(', ')}`);
+    }
+  }
+  const selected = new Set(selectedList);
+
+  const rootDir = path.resolve(root);
+  const resolved = path.resolve(rootDir, String(filePath || ''));
+  const stopDir = isContainedInside(rootDir, resolved) ? rootDir : null;
+  const html = readRegularFileBounded(
+    resolved,
+    MAX_HTML_INPUT_BYTES,
+    path.basename(resolved) || 'HTML file',
+    stopDir
+  );
+  const relTarget = isContainedInside(rootDir, resolved)
+    ? (path.relative(rootDir, resolved).replace(/\\/g, '/') || path.basename(resolved))
+    : path.basename(resolved);
+
+  const safeMaxItems = Number.isInteger(Number(maxItems)) && Number(maxItems) >= 1 ? Number(maxItems) : 64;
+  const analyzersOut = {};
+  const findings = [];
+
+  let a11yRes = null;
+  if (selected.has('accessibility')) {
+    a11yRes = await runAxeAccessibilityAudit({
+      html,
+      viewport: vpObj,
+      maxItems: safeMaxItems,
+      env,
+    });
+    analyzersOut.accessibility = {
+      status: a11yRes.status,
+      engine: a11yRes.engine,
+      pass: a11yRes.pass,
+      total: a11yRes.counts.total,
+    };
+    for (const v of a11yRes.topViolations) {
+      findings.push({
+        analyzer: 'accessibility',
+        severity: String(v.impact || 'moderate'),
+        kind: String(v.id || 'a11y'),
+        target: String(v.target || vpObj.id),
+        message: String(v.message || ''),
+      });
+    }
+  }
+
+  let layoutRes = null;
+  if (selected.has('layout')) {
+    layoutRes = await runLayoutAndTapTargetAudit({
+      html,
+      viewport: vpObj,
+      minTapTargetPx,
+      maxIssues: safeMaxItems,
+    });
+    analyzersOut.layout = {
+      status: layoutRes.status,
+      pass: layoutRes.pass,
+      maxOverflowPx: layoutRes.maxOverflowPx,
+      undersizedTapTargetCount: layoutRes.undersizedTapTargetCount,
+    };
+    for (const r of Array.isArray(layoutRes.staticOverflowRisks) ? layoutRes.staticOverflowRisks : []) {
+      findings.push({
+        analyzer: 'layout',
+        severity: 'serious',
+        kind: 'layout-overflow',
+        target: String(r.element || vpObj.id),
+        message: String(r.message || ''),
+      });
+    }
+    for (const t of Array.isArray(layoutRes.undersizedTapTargets) ? layoutRes.undersizedTapTargets : []) {
+      findings.push({
+        analyzer: 'layout',
+        severity: 'serious',
+        kind: 'undersized-tap-target',
+        target: String(t.element || 'control'),
+        message: `${t.width}x${t.height}px < ${layoutRes.minTapTargetPx}x${layoutRes.minTapTargetPx}px`,
+      });
+    }
+  }
+
+  let kbdRes = null;
+  if (selected.has('keyboard')) {
+    kbdRes = await runKeyboardFocusAndMotionAudit({
+      html,
+      env,
+      maxIssues: safeMaxItems,
+    });
+    analyzersOut.keyboard = {
+      status: kbdRes.status,
+      pass: kbdRes.pass,
+      tabStopsChecked: kbdRes.tabStopsChecked,
+      issueCount: kbdRes.issueCount,
+    };
+    for (const iss of Array.isArray(kbdRes.issues) ? kbdRes.issues : []) {
+      findings.push({
+        analyzer: 'keyboard',
+        severity: 'serious',
+        kind: String(iss.kind || 'keyboard'),
+        target: String(iss.apgId || 'document'),
+        message: String(iss.message || ''),
+      });
+    }
+  }
+
+  const pass = Object.values(analyzersOut).every((a) => a.pass !== false);
+  return {
+    schemaVersion: 1,
+    capability: 'glass-analyzers',
+    ok: true,
+    pass,
+    target: scrubString(relTarget, 120) || 'inline.html',
+    viewport: vpObj.id,
+    counts: {
+      accessibility: a11yRes ? a11yRes.counts.total : 0,
+      overflowPx: layoutRes ? layoutRes.maxOverflowPx : 0,
+      undersizedTapTargets: layoutRes ? layoutRes.undersizedTapTargetCount : 0,
+      keyboardIssues: kbdRes ? kbdRes.issueCount : 0,
+      total: findings.length,
+    },
+    analyzers: analyzersOut,
+    findings,
+    truncated: false,
+  };
+}
+
+function parsePositiveInt(raw, flag) {
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 1) {
+    throw makeError('INVALID_ARGS', `${flag} requires a positive integer`);
+  }
+  return num;
+}
+
+function parseCliArgs(argv = process.argv.slice(2)) {
+  const opts = {
+    target: '',
+    html: '',
+    root: process.cwd(),
+    viewport: 'desktop',
+    analyzers: [...VALID_STATIC_ANALYZERS],
+    maxItems: 64,
+    minTapTargetPx: DEFAULT_MIN_TAP_TARGET_PX,
+    json: false,
+    toon: false,
+    format: undefined,
+    outputFormat: 'text',
+    help: false,
+  };
+
+  const readVal = (flag, idx) => {
+    if (idx + 1 >= argv.length) {
+      throw makeError('INVALID_ARGS', `Missing value for ${flag}`);
+    }
+    return argv[idx + 1];
+  };
+
+  const parseAnalyzersCsv = (raw) => {
+    const val = String(raw || '').trim().toLowerCase();
+    if (val === 'all') return [...VALID_STATIC_ANALYZERS];
+    const parts = val.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length === 0) {
+      throw makeError('INVALID_ARGS', '--analyzers requires a comma-separated list or all');
+    }
+    return parts;
+  };
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = String(argv[i] || '');
+    if (a === '-h' || a === '--help') {
+      opts.help = true;
+    } else if (a === '--json') {
+      opts.json = true;
+    } else if (a === '--toon') {
+      opts.toon = true;
+    } else if (a === '--format') {
+      opts.format = readVal('--format', i);
+      i += 1;
+    } else if (a.startsWith('--format=')) {
+      opts.format = a.slice('--format='.length);
+    } else if (a === '--html' || a === '--file') {
+      opts.html = readVal(a, i);
+      i += 1;
+    } else if (a.startsWith('--html=')) {
+      opts.html = a.slice('--html='.length);
+    } else if (a.startsWith('--file=')) {
+      opts.html = a.slice('--file='.length);
+    } else if (a === '--root') {
+      opts.root = readVal('--root', i);
+      i += 1;
+    } else if (a.startsWith('--root=')) {
+      opts.root = a.slice('--root='.length);
+    } else if (a === '--viewport') {
+      opts.viewport = readVal('--viewport', i);
+      i += 1;
+    } else if (a.startsWith('--viewport=')) {
+      opts.viewport = a.slice('--viewport='.length);
+    } else if (a === '--analyzers') {
+      opts.analyzers = parseAnalyzersCsv(readVal('--analyzers', i));
+      i += 1;
+    } else if (a.startsWith('--analyzers=')) {
+      opts.analyzers = parseAnalyzersCsv(a.slice('--analyzers='.length));
+    } else if (a === '--max-items') {
+      opts.maxItems = parsePositiveInt(readVal('--max-items', i), '--max-items');
+      i += 1;
+    } else if (a.startsWith('--max-items=')) {
+      opts.maxItems = parsePositiveInt(a.slice('--max-items='.length), '--max-items');
+    } else if (a === '--min-tap-px') {
+      opts.minTapTargetPx = parsePositiveInt(readVal('--min-tap-px', i), '--min-tap-px');
+      i += 1;
+    } else if (a.startsWith('--min-tap-px=')) {
+      opts.minTapTargetPx = parsePositiveInt(a.slice('--min-tap-px='.length), '--min-tap-px');
+    } else if (a.startsWith('-')) {
+      throw makeError('INVALID_ARGS', `Unknown option: ${scrubString(a, 48)}`);
+    } else if (!opts.target) {
+      opts.target = a;
+    } else {
+      throw makeError('INVALID_ARGS', `Unexpected positional argument: ${scrubString(a, 48)}`);
+    }
+  }
+
+  const resolvedFmt = resolveCliOutputFormat({ format: opts.format, toon: opts.toon, json: opts.json });
+  opts.outputFormat = resolvedFmt.mode;
+  opts.json = resolvedFmt.mode === 'json';
+
+  return opts;
+}
+
+function printUsage() {
+  console.log([
+    'Hipster Deterministic Local Live-Glass Analyzers',
+    '',
+    'Usage: node engine/glass-analyzers.js --html <file> [options]',
+    '',
+    'Options:',
+    '  --html, --file <path>      Local HTML file to analyze (positional path also accepted)',
+    '  --root <dir>               Workspace root for symlink/path containment',
+    '  --viewport <desktop|mobile> Target static viewport (default: desktop)',
+    '  --analyzers <csv|all>      accessibility,layout,keyboard or all (default: all)',
+    '  --max-items <n>            Maximum items per analyzer (default: 64)',
+    '  --min-tap-px <n>           Minimum tap target dimension in px (default: 44)',
+    '  --json                     Emit bounded JSON summary (<= 8192 UTF-8 bytes)',
+    '  --format <json|toon>       Output format: json or toon (<= 8192 bytes)',
+    '  --toon                     Shorthand for --format toon',
+    '  -h, --help                 Show this help text',
+  ].join('\n'));
+}
+
+function formatTextSummary(report) {
+  const lines = [
+    `Glass Analyzers (${report.target}, viewport=${report.viewport}): ${report.pass ? 'PASS' : 'FAIL'}`,
+    `Counts: accessibility=${report.counts.accessibility}, overflowPx=${report.counts.overflowPx}, undersizedTapTargets=${report.counts.undersizedTapTargets}, keyboardIssues=${report.counts.keyboardIssues} (total=${report.counts.total})`,
+  ];
+  for (const f of Array.isArray(report.findings) ? report.findings.slice(0, 8) : []) {
+    lines.push(`- [${f.analyzer}:${f.kind}] ${f.target}: ${f.message}`);
+  }
+  return fitLinesByBinarySearch(lines, MAX_STDOUT_BYTES, 2);
+}
+
+async function main(argv = process.argv.slice(2)) {
+  let opts;
+  try {
+    opts = parseCliArgs(argv);
+  } catch (err) {
+    console.error(`[hipster-glass-analyzers] ${scrubString((err && err.message) || String(err), 200)}`);
+    process.exit(2);
+    return;
+  }
+
+  if (opts.help) {
+    printUsage();
+    process.exit(0);
+    return;
+  }
+
+  const fileArg = String(opts.html || opts.target || '').trim();
+  if (!fileArg) {
+    const msg = 'Missing target HTML file: provide --html <file> or a positional path';
+    if (opts.outputFormat === 'json') {
+      const { json } = fitAnalyzerResultWithinBudget(
+        { schemaVersion: 1, capability: 'glass-analyzers', ok: false, pass: false, code: 'INVALID_ARGS', error: msg },
+        MAX_STDOUT_BYTES - 1
+      );
+      process.stdout.write(json + '\n');
+    } else if (opts.outputFormat === 'toon') {
+      const { toon } = fitAnalyzerResultToonWithinBudget(
+        { schemaVersion: 1, capability: 'glass-analyzers', ok: false, pass: false, code: 'INVALID_ARGS', error: msg },
+        MAX_STDOUT_BYTES - 1
+      );
+      process.stdout.write(toon + '\n');
+    } else {
+      console.error(`[hipster-glass-analyzers:INVALID_ARGS] ${msg}`);
+    }
+    process.exit(2);
+    return;
+  }
+
+  let report;
+  try {
+    report = await runStaticGlassAnalyzersFile(fileArg, {
+      root: opts.root,
+      viewport: opts.viewport,
+      analyzers: opts.analyzers,
+      maxItems: opts.maxItems,
+      minTapTargetPx: opts.minTapTargetPx,
+      env: process.env,
+    });
+  } catch (err) {
+    const code = (err && err.code) ? err.code : 'GLASS_ANALYZERS_ERROR';
+    const isUsage = code === 'INVALID_ARGS';
+    const msg = scrubString((err && err.message) || String(err), 220);
+    if (opts.outputFormat === 'json') {
+      const { json } = fitAnalyzerResultWithinBudget(
+        { schemaVersion: 1, capability: 'glass-analyzers', ok: false, pass: false, code, error: msg },
+        MAX_STDOUT_BYTES - 1
+      );
+      process.stdout.write(json + '\n');
+    } else if (opts.outputFormat === 'toon') {
+      const { toon } = fitAnalyzerResultToonWithinBudget(
+        { schemaVersion: 1, capability: 'glass-analyzers', ok: false, pass: false, code, error: msg },
+        MAX_STDOUT_BYTES - 1
+      );
+      process.stdout.write(toon + '\n');
+    } else {
+      console.error(`[hipster-glass-analyzers:${code}] ${msg}`);
+    }
+    process.exit(isUsage ? 2 : 1);
+    return;
+  }
+
+  if (opts.outputFormat === 'json') {
+    const { json } = fitAnalyzerResultWithinBudget(report, MAX_STDOUT_BYTES - 1);
+    process.stdout.write(json + '\n');
+  } else if (opts.outputFormat === 'toon') {
+    const { toon } = fitAnalyzerResultToonWithinBudget(report, MAX_STDOUT_BYTES - 1);
+    process.stdout.write(toon + '\n');
+  } else {
+    console.log(formatTextSummary(report));
+  }
+  process.exit(report.pass ? 0 : 1);
+}
+
+if (require.main === module) {
+  main();
+}
+
 module.exports = {
   MAX_STDOUT_BYTES,
   REQUIRED_CHROME_KEYCHAIN_ARGS,
@@ -2151,4 +2600,9 @@ module.exports = {
   aggregateCellAnalyzers,
   createDefaultCellAnalyzers,
   createDefaultRunAnalyzers,
+  runStaticGlassAnalyzersFile,
+  fitAnalyzerResultWithinBudget,
+  fitAnalyzerResultToonWithinBudget,
+  parseCliArgs,
+  main,
 };

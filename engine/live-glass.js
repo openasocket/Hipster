@@ -60,6 +60,10 @@ const {
   runSlopDensityAudit,
   createSlopDensityRunAnalyzer,
 } = require('./slop-density-audit');
+const {
+  capToonPayload,
+  resolveCliOutputFormat,
+} = require('./toon-format');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_ARTIFACT_DIR = '.local/live-glass';
@@ -1390,6 +1394,16 @@ function fitProofWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
   return { json: minimalJson, bytes: minimalBytes, payload: minimal };
 }
 
+function fitProofToonWithinBudget(summary, maxBytes = MAX_STDOUT_BYTES - 1) {
+  const safe = scrubValue(summary);
+  const toon = capToonPayload(safe, maxBytes);
+  return {
+    toon,
+    bytes: Buffer.byteLength(toon, 'utf8'),
+    payload: safe,
+  };
+}
+
 async function runLiveGlassVerification(options = {}) {
   const {
     target = '',
@@ -1746,6 +1760,9 @@ function parseCliArgs(argv = process.argv.slice(2)) {
     updateBaselines: true,
     keyboardAuditScope: 'representative',
     json: false,
+    toon: false,
+    format: undefined,
+    outputFormat: 'text',
     help: false,
   };
 
@@ -1762,6 +1779,13 @@ function parseCliArgs(argv = process.argv.slice(2)) {
       opts.help = true;
     } else if (a === '--json') {
       opts.json = true;
+    } else if (a === '--toon') {
+      opts.toon = true;
+    } else if (a === '--format') {
+      opts.format = readVal('--format', i);
+      i += 1;
+    } else if (a.startsWith('--format=')) {
+      opts.format = a.slice('--format='.length);
     } else if (a === '--skip-browser') {
       opts.skipBrowser = true;
     } else if (a === '--no-analyzers') {
@@ -1848,6 +1872,10 @@ function parseCliArgs(argv = process.argv.slice(2)) {
     }
   }
 
+  const resolvedFmt = resolveCliOutputFormat({ format: opts.format, toon: opts.toon, json: opts.json });
+  opts.outputFormat = resolvedFmt.mode;
+  opts.json = resolvedFmt.mode === 'json';
+
   return opts;
 }
 
@@ -1875,6 +1903,8 @@ function printUsage() {
     '  --no-create-baselines      Do not auto-create missing baseline PNGs during pixel diff',
     '  --keyboard-scope <mode>    representative | all (default: representative)',
     '  --json                     Emit bounded JSON proof summary (<= 8192 UTF-8 bytes)',
+    '  --format <json|toon>       Output format: json or toon (<= 8192 bytes)',
+    '  --toon                     Shorthand for --format toon',
     '  -h, --help                 Show this help text',
   ].join('\n'));
 }
@@ -1919,10 +1949,14 @@ async function main(argv = process.argv.slice(2)) {
     const code = (err && err.code) ? err.code : 'LIVE_GLASS_ERROR';
     const isUsage = code === 'INVALID_ARGS' || code === 'INVALID_RUN_ID';
     const msg = scrubString((err && err.message) || String(err), 220);
-    if (opts.json) {
+    if (opts.outputFormat === 'json') {
       const errPayload = { schemaVersion: SCHEMA_VERSION, ok: false, pass: false, code, error: msg };
       const { json } = fitProofWithinBudget(errPayload, MAX_STDOUT_BYTES - 1);
       process.stdout.write(json + '\n');
+    } else if (opts.outputFormat === 'toon') {
+      const errPayload = { schemaVersion: SCHEMA_VERSION, ok: false, pass: false, code, error: msg };
+      const { toon } = fitProofToonWithinBudget(errPayload, MAX_STDOUT_BYTES - 1);
+      process.stdout.write(toon + '\n');
     } else {
       console.error(`[hipster-live-glass:${code}] ${msg}`);
     }
@@ -1933,9 +1967,12 @@ async function main(argv = process.argv.slice(2)) {
   const { fullReport, ...stdoutProof } = result;
   void fullReport;
 
-  if (opts.json) {
+  if (opts.outputFormat === 'json') {
     const { json } = fitProofWithinBudget(stdoutProof, MAX_STDOUT_BYTES - 1);
     process.stdout.write(json + '\n');
+  } else if (opts.outputFormat === 'toon') {
+    const { toon } = fitProofToonWithinBudget(stdoutProof, MAX_STDOUT_BYTES - 1);
+    process.stdout.write(toon + '\n');
   } else {
     console.log(formatTextSummary(stdoutProof));
   }
@@ -1972,6 +2009,7 @@ module.exports = {
   writeArtifactFile,
   tryLoadPlaywright,
   fitProofWithinBudget,
+  fitProofToonWithinBudget,
   runLiveGlassVerification,
   runSlopDensityAudit,
   parseCliArgs,

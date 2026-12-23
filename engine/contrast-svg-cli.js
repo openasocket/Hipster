@@ -40,6 +40,10 @@ const {
   scrubChildEnv,
   findExecutable,
 } = require('../scripts/install-tools');
+const {
+  capToonPayload,
+  resolveCliOutputFormat,
+} = require('./toon-format');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_CLI_PROOF_DIR = '.local/live-glass/cli-proofs';
@@ -1585,6 +1589,16 @@ function fitResultWithinBudget(payload, maxBytes = MAX_STDOUT_BYTES - 1) {
   };
 }
 
+function fitResultToonWithinBudget(payload, maxBytes = MAX_STDOUT_BYTES - 1) {
+  const safe = scrubValue(payload);
+  const toon = capToonPayload(safe, maxBytes);
+  return {
+    toon,
+    bytes: Buffer.byteLength(toon, 'utf8'),
+    payload: safe,
+  };
+}
+
 function printUsage() {
   console.log([
     'Usage: node engine/contrast-svg-cli.js <capability> [options]',
@@ -1624,6 +1638,8 @@ function printUsage() {
     'General Options:',
     '  --root <dir>                  Workspace root containment boundary (default: cwd)',
     '  --json                        Emit compact <= 8192 byte JSON output',
+    '  --format <json|toon>          Output format: json or toon (<= 8192 bytes)',
+    '  --toon                        Shorthand for --format toon',
     '  -h, --help                    Show this help message',
   ].join('\n'));
 }
@@ -1654,6 +1670,9 @@ function parseCliArgs(argv = process.argv.slice(2)) {
     timeoutMs: DEFAULT_TIMEOUT_MS,
     disableRecorder: false,
     json: false,
+    toon: false,
+    format: undefined,
+    outputFormat: 'text',
     help: false,
   };
 
@@ -1679,6 +1698,19 @@ function parseCliArgs(argv = process.argv.slice(2)) {
     }
     if (arg === '--json') {
       opts.json = true;
+      continue;
+    }
+    if (arg === '--toon') {
+      opts.toon = true;
+      continue;
+    }
+    if (arg === '--format') {
+      opts.format = requireValue(i, arg);
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--format=')) {
+      opts.format = arg.slice('--format='.length);
       continue;
     }
     if (arg === '--contrast') {
@@ -1815,6 +1847,10 @@ function parseCliArgs(argv = process.argv.slice(2)) {
     throw makeError('INVALID_ARGS', `Unknown option: ${scrubString(arg, 48)}`);
   }
 
+  const resolvedFmt = resolveCliOutputFormat({ format: opts.format, toon: opts.toon, json: opts.json });
+  opts.outputFormat = resolvedFmt.mode;
+  opts.json = resolvedFmt.mode === 'json';
+
   if (!opts.mode) {
     throw makeError('INVALID_ARGS', 'Specify one capability: --contrast, --lint-svg, or --cli-proof');
   }
@@ -1859,7 +1895,9 @@ function main(argv = process.argv.slice(2)) {
     opts = parseCliArgs(argv);
   } catch (err) {
     const msg = scrubString((err && err.message) || String(err), 200);
-    if (argv.includes('--json')) {
+    const isFormatErr =
+      err && (err.code === 'INVALID_OUTPUT_FORMAT' || err.code === 'CONFLICTING_OUTPUT_FORMAT');
+    if (!isFormatErr && argv.includes('--json')) {
       const { json } = fitResultWithinBudget(
         { schemaVersion: SCHEMA_VERSION, ok: false, pass: false, code: err.code || 'INVALID_ARGS', error: msg },
         MAX_STDOUT_BYTES - 1
@@ -1891,12 +1929,18 @@ function main(argv = process.argv.slice(2)) {
     const code = (err && err.code) ? err.code : 'ENGINE_ERROR';
     const isUsage = code === 'INVALID_ARGS' || code === 'INVALID_RUN_ID' || code === 'INVALID_COLOR';
     const msg = scrubString((err && err.message) || String(err), 220);
-    if (opts.json) {
+    if (opts.outputFormat === 'json') {
       const { json } = fitResultWithinBudget(
         { schemaVersion: SCHEMA_VERSION, ok: false, pass: false, code, error: msg },
         MAX_STDOUT_BYTES - 1
       );
       process.stdout.write(json + '\n');
+    } else if (opts.outputFormat === 'toon') {
+      const { toon } = fitResultToonWithinBudget(
+        { schemaVersion: SCHEMA_VERSION, ok: false, pass: false, code, error: msg },
+        MAX_STDOUT_BYTES - 1
+      );
+      process.stdout.write(toon + '\n');
     } else {
       console.error(`[hipster-contrast-svg-cli:${code}] ${msg}`);
     }
@@ -1904,9 +1948,12 @@ function main(argv = process.argv.slice(2)) {
     return;
   }
 
-  if (opts.json) {
+  if (opts.outputFormat === 'json') {
     const { json } = fitResultWithinBudget(result, MAX_STDOUT_BYTES - 1);
     process.stdout.write(json + '\n');
+  } else if (opts.outputFormat === 'toon') {
+    const { toon } = fitResultToonWithinBudget(result, MAX_STDOUT_BYTES - 1);
+    process.stdout.write(toon + '\n');
   } else {
     console.log(formatTextSummary(result));
   }
@@ -1943,6 +1990,7 @@ module.exports = {
   buildGeneratedVhsTape,
   captureCliProof,
   fitResultWithinBudget,
+  fitResultToonWithinBudget,
   parseCliArgs,
   main,
 };
