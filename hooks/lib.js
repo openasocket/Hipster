@@ -515,7 +515,31 @@ function crewConfigDir(env = process.env) {
 
 function claudeDir(env = process.env) {
   const safeEnv = env || process.env;
-  return safeEnv.CLAUDE_CONFIG_DIR || path.join(getHomeDir(safeEnv), '.claude');
+  const explicit = typeof safeEnv.CLAUDE_CONFIG_DIR === 'string' ? safeEnv.CLAUDE_CONFIG_DIR.trim() : '';
+  return explicit ? path.resolve(explicit) : path.join(getHomeDir(safeEnv), '.claude');
+}
+
+function isSafeNonSymlinkDir(dirPath) {
+  try {
+    const st = fs.lstatSync(dirPath);
+    return !st.isSymbolicLink() && st.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function claudeReadDirs(env = process.env) {
+  const safeEnv = env || process.env;
+  const primary = path.resolve(claudeDir(safeEnv));
+  const fallback = path.resolve(path.join(getHomeDir(safeEnv), '.claude'));
+  const dirs = [];
+  if (isSafeNonSymlinkDir(primary)) {
+    dirs.push(primary);
+  }
+  if (fallback !== primary && isSafeNonSymlinkDir(fallback)) {
+    dirs.push(fallback);
+  }
+  return dirs;
 }
 
 function telemetryDir(env = process.env) {
@@ -732,6 +756,7 @@ module.exports = {
   configBase,
   crewConfigDir,
   claudeDir,
+  claudeReadDirs,
   telemetryDir,
   recordGuardBlock,
   readGuardStats,

@@ -92,7 +92,7 @@ function mergeCursorHooksJson(existing, pluginId, pluginDir) {
   return base;
 }
 
-function syncCursorHarness({ rootDir, pluginId, version, env = process.env, home, dryRun = false, syncItems = [] }) {
+function syncCursorHarness({ rootDir, pluginId, version, env = process.env, home, dryRun = false, syncItems = [], noHooks = false }) {
   const resolvedHome = home || (env && (env.HOME || env.USERPROFILE)) || os.homedir();
   const cursorRoot = resolveCursorRoot(resolvedHome, env);
   const binPath = findCursorBinary(env);
@@ -196,6 +196,20 @@ function syncCursorHarness({ rootDir, pluginId, version, env = process.env, home
       const target = path.join(destRules, name);
       safeCopyFile(srcFile, target, MAX_CURSOR_FILE_BYTES, 'cursor rule file', 0o644, cursorRoot);
     }
+  }
+
+  if (noHooks) {
+    return {
+      harness: 'Cursor',
+      id: 'cursor',
+      detected: true,
+      binary: binPath || cursorRoot,
+      status: 'synced',
+      pruned: [],
+      targets: [pluginDest],
+      copiedCount: items.length,
+      action: `synced plugin, rules, skills & agents (hooks skipped: --no-hooks) -> v${version}`,
+    };
   }
 
   // Idempotently merge Cursor hooks into ~/.cursor/hooks.json (preserving sibling personas & user hooks)

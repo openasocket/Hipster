@@ -260,6 +260,60 @@ function getRegistryPersonasDir(env = process.env) {
   return path.join(getCrewConfigDir(env), 'registry', 'personas');
 }
 
+function isNonSymlinkDir(targetPath) {
+  try {
+    if (!targetPath) return false;
+    const st = fs.lstatSync(targetPath);
+    return !st.isSymbolicLink() && st.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isNonSymlinkEntry(targetPath) {
+  try {
+    if (!targetPath) return false;
+    const st = fs.lstatSync(targetPath);
+    return !st.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function resolveClaudeReadRoots(env = process.env) {
+  const safeEnv = env || process.env;
+  const home = getHomeDir(safeEnv);
+  const defaultRoot = path.resolve(path.join(home, '.claude'));
+  const explicit = typeof safeEnv.CLAUDE_CONFIG_DIR === 'string' ? safeEnv.CLAUDE_CONFIG_DIR.trim() : '';
+  const primary = explicit ? path.resolve(explicit) : defaultRoot;
+  const roots = [];
+  if (isNonSymlinkDir(primary)) {
+    roots.push(primary);
+  }
+  if (defaultRoot !== primary && isNonSymlinkDir(defaultRoot)) {
+    roots.push(defaultRoot);
+  }
+  return roots;
+}
+
+function readClaudeEnabledPluginsSafe(rootDir) {
+  try {
+    if (!isNonSymlinkDir(rootDir)) return null;
+    const settingsPath = path.join(rootDir, 'settings.json');
+    const st = fs.lstatSync(settingsPath);
+    if (st.isSymbolicLink() || !st.isFile() || st.size <= 0 || st.size > 1024 * 1024) {
+      return null;
+    }
+    const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    if (parsed && parsed.enabledPlugins && typeof parsed.enabledPlugins === 'object' && !Array.isArray(parsed.enabledPlugins)) {
+      return parsed.enabledPlugins;
+    }
+  } catch {
+    /* ignore malformed settings */
+  }
+  return null;
+}
+
 function safeExists(targetPath) {
   try {
     return Boolean(targetPath) && fs.existsSync(targetPath);
@@ -465,7 +519,11 @@ function detectCrewEnsemble(selfId, cwd = process.cwd(), env = process.env) {
 
   const home = getHomeDir(safeEnv);
   const xdgConfig = safeEnv.XDG_CONFIG_HOME || path.join(home, '.config');
-  const claudeRoot = safeEnv.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  const explicitClaude = typeof safeEnv.CLAUDE_CONFIG_DIR === 'string' ? safeEnv.CLAUDE_CONFIG_DIR.trim() : '';
+  const defaultClaudeRoot = path.resolve(path.join(home, '.claude'));
+  const claudeRoot = explicitClaude ? path.resolve(explicitClaude) : defaultClaudeRoot;
+  const claudeReadRoots = resolveClaudeReadRoots(safeEnv);
+  const fallbackClaudeRoot = claudeReadRoots.find((r) => r !== claudeRoot) || null;
   const codexRoot = safeEnv.CODEX_HOME || path.join(home, '.codex');
   const copilotRoot = safeEnv.COPILOT_HOME || path.join(home, '.copilot');
   const grokInstalledDir = path.join(home, '.grok', 'installed-plugins');
@@ -493,7 +551,7 @@ function detectCrewEnsemble(selfId, cwd = process.cwd(), env = process.env) {
   const activeHarness = detectHarness(safeEnv);
   const explicitOverride = Boolean(safeEnv && safeEnv.CREW_HARNESS && String(safeEnv.CREW_HARNESS).trim());
   const harnessRootFor = {
-    claude: claudeRoot,
+    claude: claudeReadRoots[0] || claudeRoot,
     codex: codexRoot,
     copilot: copilotRoot,
     grok: path.join(home, '.grok'),
@@ -522,17 +580,11 @@ function detectCrewEnsemble(selfId, cwd = process.cwd(), env = process.env) {
   }
 
   let claudeEnabled = null;
+  let fallbackClaudeEnabled = null;
   if (shouldScan('claude')) {
-    const claudeSettingsPath = path.join(claudeRoot, 'settings.json');
-    if (safeExists(claudeSettingsPath)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(claudeSettingsPath, 'utf8'));
-        if (parsed && parsed.enabledPlugins && typeof parsed.enabledPlugins === 'object') {
-          claudeEnabled = parsed.enabledPlugins;
-        }
-      } catch {
-        /* ignore malformed settings */
-      }
+    claudeEnabled = readClaudeEnabledPluginsSafe(claudeRoot);
+    if (fallbackClaudeRoot) {
+      fallbackClaudeEnabled = readClaudeEnabledPluginsSafe(fallbackClaudeRoot);
     }
   }
 
@@ -555,11 +607,28 @@ function detectCrewEnsemble(selfId, cwd = process.cwd(), env = process.env) {
       );
       if (
         !claudeExplicitlyDisabled &&
-        (safeExists(path.join(claudeRoot, 'plugins', 'marketplaces', id)) ||
-          safeExists(path.join(claudeRoot, 'plugins', 'cache', id)))
+        (isNonSymlinkEntry(path.join(claudeRoot, 'plugins', 'marketplaces', id)) ||
+          isNonSymlinkEntry(path.join(claudeRoot, 'plugins', 'cache', id)))
       ) {
         detected.add(id);
         continue;
+      }
+      if (!claudeExplicitlyDisabled && fallbackClaudeRoot) {
+        if (fallbackClaudeEnabled && fallbackClaudeEnabled[`${id}@${id}`] === true) {
+          detected.add(id);
+          continue;
+        }
+        const fallbackExplicitlyDisabled = Boolean(
+          fallbackClaudeEnabled && fallbackClaudeEnabled[`${id}@${id}`] === false
+        );
+        if (
+          !fallbackExplicitlyDisabled &&
+          (isNonSymlinkEntry(path.join(fallbackClaudeRoot, 'plugins', 'marketplaces', id)) ||
+            isNonSymlinkEntry(path.join(fallbackClaudeRoot, 'plugins', 'cache', id)))
+        ) {
+          detected.add(id);
+          continue;
+        }
       }
     }
 
@@ -872,6 +941,7 @@ module.exports = {
   getHomeDir,
   getCrewConfigDir,
   getRegistryPersonasDir,
+  resolveClaudeReadRoots,
   validatePersonaDescriptor,
   loadPersonaRegistry,
   getDynamicStoreFiles,
